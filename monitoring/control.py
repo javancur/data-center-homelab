@@ -125,6 +125,8 @@ def action(name):
     elif name == "stop":
         lab.run("stop", "prometheus", "grafana", "alertmanager", "observer")
         return {"stopped": True}, 0
+    elif name == "resources":
+        return {"resources": lab.resources(), "service_health": lab.status()}, 0
     elif name == "validate":
         lab.setup()
         lab.validate()
