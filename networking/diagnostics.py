@@ -1,5 +1,5 @@
 """Loopback-only connectivity probes; no addresses or exception text emitted."""
-import http.client
+from http import client as http_client
 import socket
 import subprocess
 import sys
@@ -27,11 +27,11 @@ def tcp(port):
 
 
 def http(port):
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=0.5)
+    conn = http_client.HTTPConnection("127.0.0.1", port, timeout=0.5)
     try:
         conn.request("GET", "/")
         return conn.getresponse().status == 200
-    except (OSError, http.client.HTTPException):
+    except (OSError, http_client.HTTPException):
         return False
     finally:
         conn.close()
