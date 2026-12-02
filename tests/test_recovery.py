@@ -1,8 +1,7 @@
 import hashlib
 import tempfile
 import unittest
-from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 from infrastructure.manage import LabError
 from infrastructure.recovery import digest, load, manifest_for, restore, validate, safe_archive
@@ -60,7 +59,7 @@ class RecoveryTests(unittest.TestCase):
         lab = Mock()
         lab.counts.return_value = [3, 1]
         lab.fingerprint.return_value = self.fingerprint
-        lab.run.side_effect = [Mock(), Mock(), RuntimeError("failed")]
+        lab.run.side_effect = [Mock(), RuntimeError("failed")]
         with self.assertRaises(RuntimeError):
             restore(lab, self.data, self.manifest)
         self.assertTrue(lab.sql.call_args_list[-1].args[0].startswith("DROP DATABASE restore_"))
