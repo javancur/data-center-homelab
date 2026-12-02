@@ -116,6 +116,7 @@ class RecoveryTests(unittest.TestCase):
         lab.fingerprint.side_effect = [self.fingerprint] * 3
         report = restore(lab, self.data, self.manifest)
         self.assertTrue(report["original_unchanged"])
+        self.assertTrue(report["schema_verified"])
         queries = [call.args[0] for call in lab.sql.call_args_list]
         self.assertTrue(queries[0].startswith("CREATE DATABASE restore_"))
         self.assertTrue(queries[-1].startswith("DROP DATABASE restore_"))
@@ -136,6 +137,15 @@ class RecoveryTests(unittest.TestCase):
         changed = dict(self.manifest, source_counts=[4, 1])
         with self.assertRaises(LabError):
             restore(lab, self.data, changed)
+        self.assertTrue(lab.sql.call_args_list[-1].args[0].startswith("DROP DATABASE restore_"))
+
+    def test_restored_schema_mismatch_rejected_and_cleaned(self):
+        lab = Mock()
+        lab.counts.return_value = [3, 1]
+        lab.fingerprint.return_value = self.fingerprint
+        lab.schema_fingerprint.side_effect = ["a" * 64, "b" * 64]
+        with self.assertRaises(LabError):
+            restore(lab, self.data, self.manifest)
         self.assertTrue(lab.sql.call_args_list[-1].args[0].startswith("DROP DATABASE restore_"))
 
     def test_cleanup_on_restore_failure(self):
