@@ -1,0 +1,70 @@
+"""Unified Phase 2 CLI."""
+import argparse
+import json
+import math
+
+from automation.exercises import NAMES, exercise
+from linux.diagnostics import diagnostics, permissions, service
+from networking.diagnostics import connectivity
+
+
+def percent(value):
+    number = float(value)
+    if not math.isfinite(number) or not 0 < number <= 100:
+        raise argparse.ArgumentTypeError("threshold must be in (0, 100]")
+    return number
+
+
+def port_number(value):
+    number = int(value)
+    if not 1 <= number <= 65535:
+        raise argparse.ArgumentTypeError("invalid port")
+    return number
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--format", choices=("text", "json"), default="text")
+    sub = parser.add_subparsers(dest="command", required=True)
+    diag = sub.add_parser("diagnostics")
+    for key in ("cpu", "memory", "disk"):
+        diag.add_argument("--" + key, type=percent, default=85)
+    sub.add_parser("permissions").add_argument("path")
+    sub.add_parser("service").add_argument("unit")
+    sub.add_parser("network").add_argument("port", type=port_number)
+    sub.add_parser("exercise").add_argument("name", choices=(*NAMES, "all"))
+    args = parser.parse_args()
+    code = 0
+    try:
+        if args.command == "diagnostics":
+            report = diagnostics({k: getattr(args, k) for k in ("cpu", "memory", "disk")})
+            if "unknown" in report["health"].values() or report["inventory"]["unavailable_sections"]:
+                code = 3
+            elif "warning" in report["health"].values():
+                code = 1
+        elif args.command == "permissions":
+            report = permissions(args.path)
+        elif args.command == "service":
+            report = service(args.unit)
+            code = 0 if report["state"] == "active" else 3 if report["state"] == "unavailable" else 1
+        elif args.command == "network":
+            report = connectivity(args.port)
+            code = 0 if all(report[k] for k in (
+                "local_name_resolution", "tcp_connected", "http_ok")) else 1
+        else:
+            results = [exercise(n) for n in (NAMES if args.name == "all" else (args.name,))]
+            report = {"results": results}
+            code = 0 if all(r["passed"] for r in results) else 1
+    except (OSError, ValueError, TimeoutError):
+        report = {"error": "operation unavailable or timed out"}
+        code = 3
+    if args.format == "json":
+        print(json.dumps(report, indent=2, sort_keys=True))
+    else:
+        for key, value in report.items():
+            print(f"{key}: {json.dumps(value, sort_keys=True)}")
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
