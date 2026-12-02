@@ -7,6 +7,7 @@ import subprocess
 from infrastructure.manage import action, LabError
 from monitoring.control import action as monitoring_action
 from automation.exercises import NAMES, exercise
+from automation.incidents import SCENARIOS, run_suite
 from linux.diagnostics import diagnostics, permissions, service
 from networking.diagnostics import connectivity
 
@@ -38,6 +39,7 @@ def main():
     sub.add_parser("exercise").add_argument("name", choices=(*NAMES, "all"))
     sub.add_parser("infra").add_argument("action", choices=("setup", "start", "stop", "restart", "status", "resources", "logs", "backup"))
     sub.add_parser("monitoring").add_argument("action", choices=("start", "stop", "status", "validate", "resources"))
+    sub.add_parser("incident").add_argument("name", choices=("list", "all", *SCENARIOS))
     args = parser.parse_args()
     code = 0
     try:
@@ -58,6 +60,9 @@ def main():
                 "local_name_resolution", "tcp_connected", "http_ok")) else 1
         elif args.command == "monitoring":
             report, code = monitoring_action(args.action)
+        elif args.command == "incident":
+            report = {"incidents": list(SCENARIOS)} if args.name == "list" else run_suite(
+                SCENARIOS if args.name == "all" else (args.name,))
         elif args.command == "infra":
             report, code = action(args.action)
         else:
