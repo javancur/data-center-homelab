@@ -65,3 +65,48 @@ groups:
         annotations:
           summary: "MonitoringTargetFailure: investigate scoped lab metrics"
           runbook: "documentation/phase4.md#alert-investigation"
+      - alert: SyntheticCPU
+        expr: lab_synthetic_cpu > 85
+        for: 10s
+        labels:
+          severity: warning
+          evidence: synthetic
+        annotations:
+          summary: "Synthetic exercise only: SyntheticCPU"
+          runbook: "documentation/phase4.md#alert-investigation"
+      - alert: SyntheticMemory
+        expr: lab_synthetic_memory > 85
+        for: 10s
+        labels:
+          severity: warning
+          evidence: synthetic
+        annotations:
+          summary: "Synthetic exercise only: SyntheticMemory"
+          runbook: "documentation/phase4.md#alert-investigation"
+      - alert: SyntheticDisk
+        expr: lab_synthetic_disk < 0.1
+        for: 10s
+        labels:
+          severity: warning
+          evidence: synthetic
+        annotations:
+          summary: "Synthetic exercise only: SyntheticDisk"
+          runbook: "documentation/phase4.md#alert-investigation"
+      - alert: SyntheticErrors
+        expr: lab_synthetic_errors > 0.2
+        for: 10s
+        labels:
+          severity: warning
+          evidence: synthetic
+        annotations:
+          summary: "Synthetic exercise only: SyntheticErrors"
+          runbook: "documentation/phase4.md#alert-investigation"
+      - alert: SyntheticLatency
+        expr: lab_synthetic_latency > 1
+        for: 10s
+        labels:
+          severity: warning
+          evidence: synthetic
+        annotations:
+          summary: "Synthetic exercise only: SyntheticLatency"
+          runbook: "documentation/phase4.md#alert-investigation"
