@@ -7,6 +7,7 @@ import time
 from datetime import datetime, timezone
 
 from infrastructure.manage import LabError
+from infrastructure.recovery import load, validate
 from monitoring.control import Monitor
 
 SCENARIOS = {
@@ -58,6 +59,14 @@ def exercise(lab, name):
     if name == "restore":
         report["recovery"] = lab.phase5_backup()
         require(report["recovery"]["verification"]["fingerprint_verified"], "restore mismatch")
+        saved, manifest = load(lab.state, report["recovery"]["archive"])
+        require(validate(saved, manifest), "written backup failed integrity check")
+        try:
+            validate(saved[:-1], manifest)
+        except LabError:
+            report["corrupt_archive_rejected"] = True
+        else:
+            raise LabError("corrupt archive was accepted")
     elif name == "dns":
         result = lab.run("exec", "-T", "observer", "python", "-c",
                          "import socket; socket.getaddrinfo('phase5.invalid',80)",
@@ -106,23 +115,28 @@ def exercise(lab, name):
 
 
 def run_suite(names):
-    reports = []
+    names = tuple(names)
     for name in names:
         classify(name)
-        with tempfile.TemporaryDirectory() as directory:
-            with socket.socket() as sock:
-                sock.bind(("127.0.0.1", 0))
-                port = sock.getsockname()[1]
-            lab = Monitor("dch-phase3-" + secrets.token_hex(6), directory, port)
-            try:
-                lab.up()
+    reports = []
+    # One disposable deployment for the suite avoids redundant builds,
+    # while preserving isolation from the persistent lab.
+    with tempfile.TemporaryDirectory() as directory:
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        lab = Monitor("dch-phase3-" + secrets.token_hex(6), directory, port)
+        try:
+            lab.up()
+            for name in names:
                 require(lab.wait(lambda: lab.report()["healthy"]
-                                 and bool(lab.query("lab_http_up == 1")), 90), "baseline unhealthy")
+                                 and bool(lab.query("lab_http_up == 1")), 90),
+                        "baseline unhealthy before " + name)
                 reports.append(exercise(lab, name))
                 if __name__ == "__main__":
                     print(json.dumps(reports[-1]), flush=True)
-            finally:
-                lab.down(volumes=True)
+        finally:
+            lab.down(volumes=True)
     return {"results": reports}
 
 
