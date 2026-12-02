@@ -166,10 +166,19 @@ class IncidentTests(unittest.TestCase):
 
     def test_suite_rejects_invalid_name_before_docker(self):
         from automation.incidents import run_suite
-        with (patch("automation.incidents.Monitor") as monitor,
-              patch("automation.incidents.exercise", side_effect=LabError("simulated failure"))):
+        with patch("automation.incidents.Monitor") as monitor, self.assertRaises(LabError):
+            run_suite(("not-a-lab-failure",))
+        monitor.assert_not_called()
+
+    def test_suite_cleanup_runs_after_failure(self):
+        from automation.incidents import run_suite
+        with (
+            patch("automation.incidents.Monitor") as monitor,
+            patch("automation.incidents.exercise", side_effect=LabError("simulated failure")),
+        ):
             lab = monitor.return_value
             lab.wait.return_value = True
+            lab.report.return_value = {"healthy": True}
             lab.query.return_value = [1]
             with self.assertRaises(LabError):
                 run_suite(("application",))
