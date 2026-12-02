@@ -29,4 +29,16 @@ jobs:
       - run: timeout 600 python -m infrastructure.integration
 
       - run: timeout --signal=INT --kill-after=90 900 python -m monitoring.control
-      - run: timeout --signal=INT --kill-after=90 900 python -m automation.incidents
+      - name: Phase 5 isolated incident and recovery integration
+        shell: bash
+        run: |
+          set -o pipefail
+          timeout --signal=INT --kill-after=90 900 python -m automation.incidents | tee /tmp/phase5-incident-evidence.jsonl
+      - name: Upload Phase 5 execution evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase5-incident-evidence
+          path: /tmp/phase5-incident-evidence.jsonl
+          if-no-files-found: ignore
+          retention-days: 14
