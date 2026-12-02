@@ -29,3 +29,4 @@ jobs:
       - run: timeout 600 python -m infrastructure.integration
 
       - run: timeout --signal=INT --kill-after=90 900 python -m monitoring.control
+      - run: timeout --signal=INT --kill-after=90 900 python -m automation.incidents
