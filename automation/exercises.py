@@ -6,7 +6,7 @@ import tempfile
 import threading
 import time
 from contextlib import contextmanager
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from linux.diagnostics import health, permissions
@@ -14,6 +14,10 @@ from networking.diagnostics import http, tcp
 
 
 class Handler(BaseHTTPRequestHandler):
+    def setup(self):
+        self.request.settimeout(0.5)
+        super().setup()
+
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
@@ -24,7 +28,7 @@ class Handler(BaseHTTPRequestHandler):
 
 @contextmanager
 def local_service():
-    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         server.timeout = 0.1
         thread = threading.Thread(target=server.serve_forever,
                                   kwargs={"poll_interval": 0.05}, daemon=True)
