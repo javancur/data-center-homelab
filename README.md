@@ -68,12 +68,17 @@ Roadmap: 1 foundation; 2 Linux/networking; 3 Docker; 4 monitoring; 5 incident ma
 
 ## Phase 5 — Incident management and disaster recovery (development)
 
-The Phase 5 branch adds a disposable, virtual incident runner and manifest-backed PostgreSQL recovery proof. The new twelve-scenario suite includes synthetic CPU/memory/disk metrics and actual scoped service interruptions. Execution does not imply production experience. See [Phase 5 procedures and limitations](documentation/phase5.md).
+The Phase 5 branch adds a disposable, virtual incident runner and manifest-backed PostgreSQL recovery proof. The new twelve-scenario suite includes synthetic CPU/memory/disk metrics and actual scoped service interruptions. Execution does not imply production experience. See [Phase 5 procedures and limitations](documentation/phase5.md) and [incident/DR interview preparation](documentation/phase5-interview.md).
 
 ```bash
 python -m automation.lab --format json incident list
 python -m automation.lab --format json incident application
 python -m automation.incidents
+mkdir -m 700 -p "$HOME/phase5-safe-backups"
+python -m automation.lab --format json recovery create --directory "$HOME/phase5-safe-backups"
+# Use the actual backup filename returned by recovery create:
+python -m automation.lab --format json recovery verify --directory "$HOME/phase5-safe-backups" --archive backup-REPLACE_WITH_ACTUAL_ID.dump
+python -m automation.lab --format json incident report --scenario application
 ```
 
-The full integration suite requires Docker Compose and synthetic data only. Phase 5 validation is pending. Outstanding work includes distinct network fault simulation, resilient interruption cleanup and measured results; see Phase 5 docs. 
+The full integration suite requires Docker Compose and synthetic data only. Phase 5 validation is pending. Remaining limits: networking exercises are bounded connection diagnostics rather than host-level packet loss; restart/crash behavior and cleanup require CI verification; measured results are not available until the full integration suite completes. See Phase 5 docs. 
