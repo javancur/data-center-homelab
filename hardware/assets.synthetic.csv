@@ -1,0 +1,3 @@
+asset_id,evidence_type,role,cpu_cores,memory_gib,storage_gib,status
+SIM-001,synthetic,compute,16,64,960,example-operational
+SIM-002,synthetic,storage,8,32,2000,example-fault

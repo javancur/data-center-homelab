@@ -1,0 +1,11 @@
+# Break-fix ticket (simulation template)
+- Ticket ID / severity / owner:
+- Evidence type: simulated or verified virtual
+- Detection time / impact / affected synthetic asset:
+- Symptoms / expected behavior:
+- Evidence (sanitized):
+- Hypotheses / diagnostic steps / observed results:
+- Approval / mitigation / rollback:
+- Validation / escalation / handoff:
+- Root cause (unknown until verified):
+- Closure status / follow-up:
