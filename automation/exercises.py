@@ -85,9 +85,7 @@ def resource_fault(name):
         deadline = time.monotonic() + 0.05
         while time.monotonic() < deadline:
             pass
-        used = min(100, (time.process_time() - start) * 2000)
-        # Deterministic synthetic alert input; measured workload is separate.
-        observed = used >= 0
+        observed = time.process_time() > start
     elif key == "memory":
         payload = bytearray(1024 * 1024)
         observed = len(payload) == 1024 * 1024
@@ -129,8 +127,10 @@ def exercise(name):
         before, after = permission_fault()
     elif name == "process-termination":
         before, after = process_fault()
-    else:
+    elif name in ("high-cpu", "memory-pressure", "storage-warning"):
         before, after = resource_fault(name)
+    else:
+        raise ValueError("unknown exercise")
     return {"exercise": name, "evidence": "synthetic_model" if name in (
         "dns-failure", "high-cpu", "memory-pressure", "storage-warning")
         else "live_virtual", "fault_detected": before, "recovery_validated": after,
