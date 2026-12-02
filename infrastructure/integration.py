@@ -54,8 +54,12 @@ def main():
                 "health") == "unhealthy", 90))
             results["health-check-failure"] = True
             lab.run("stop", "app", "web")
-            lab.run("start", "web")
-            require(lab.wait(lambda: not probe(port)))
+            lab.run("up", "-d", "--no-deps", "--no-build", "web")
+            states = lab.status()["services"]
+            require(states.get("db", {}).get("state") == "exited", "dependency database stopped")
+            require(states.get("app", {}).get("state") == "exited", "dependency application stopped")
+            require(states.get("web", {}).get("state") == "running", "dependency proxy running")
+            require(lab.wait(lambda: not probe(port)), "dependency failure detection")
             lab.run("start", "db")
             lab.run("start", "app")
             lab.up()
