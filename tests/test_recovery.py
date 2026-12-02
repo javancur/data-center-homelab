@@ -1,6 +1,10 @@
 import hashlib
 import json
 import tempfile
+from contextlib import redirect_stdout
+from datetime import datetime, timezone
+from io import StringIO
+from types import SimpleNamespace
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -8,7 +12,7 @@ from unittest.mock import Mock, patch
 from infrastructure.manage import LabError
 from infrastructure.recovery import digest, load, manifest_for, restore, validate, safe_archive
 from infrastructure.recovery_cli import copy_backup, private_dir, workflow
-from automation.incidents import SCENARIOS, classify, exercise, require
+from automation.incidents import AUTHENTICATION_PROBE, SCENARIOS, classify, exercise, require
 
 
 class RecoveryTests(unittest.TestCase):
@@ -173,6 +177,81 @@ class IncidentTests(unittest.TestCase):
         with self.assertRaises(LabError):
             exercise(lab, "application")
         lab.run.assert_not_called()
+
+    def test_connection_exercise_requires_postgres_password_rejection(self):
+        class OperationalError(Exception):
+            sqlstate = None
+
+        cases = (
+            ("invalid password", "28P01", True),
+            ('connection failed: FATAL:  password authentication failed for user "lab_monitor"', None, True),
+            ("connection to server failed: Connection refused", None, False),
+            ('could not translate host name "db" to address', None, False),
+            ("connection timeout expired", None, False),
+            ("FATAL:  no pg_hba.conf entry for host", "28000", False),
+        )
+        for message, sqlstate, rejected in cases:
+            with self.subTest(message=message, sqlstate=sqlstate):
+                error = OperationalError(message)
+                error.sqlstate = sqlstate
+                client = SimpleNamespace(OperationalError=OperationalError,
+                                         connect=Mock(side_effect=error))
+                lab = Mock(project="disposable")
+                lab.query.return_value = [1]
+                lab.wait.side_effect = lambda predicate, seconds: predicate()
+
+                def run_probe(*args, input_data, **kwargs):
+                    self.assertEqual(input_data, AUTHENTICATION_PROBE.encode())
+                    output = StringIO()
+                    with patch.dict("sys.modules", {"psycopg": client}), redirect_stdout(output):
+                        with self.assertRaises(SystemExit) as result:
+                            exec(input_data, {})
+                    return SimpleNamespace(returncode=result.exception.code,
+                                           stdout=output.getvalue().encode())
+
+                lab.run.side_effect = run_probe
+                if rejected:
+                    self.assertTrue(exercise(lab, "connection")["passed"])
+                    lab.query.assert_called_once()
+                else:
+                    with self.assertRaisesRegex(LabError, "credential rejection not observed"):
+                        exercise(lab, "connection")
+                    lab.query.assert_not_called()
+
+    def test_exercise_correlates_firing_and_resolved_notifications(self):
+        def notification(status, starts_at, fingerprint="alert-fingerprint"):
+            return {"name": "ServiceUnavailable", "status": status,
+                    "time": 1893456001, "starts_at": starts_at, "fingerprint": fingerprint}
+
+        stale_start = "2029-12-31T23:59:00Z"
+        current_start = "2030-01-01T00:00:01Z"
+        stale_firing = notification("firing", stale_start)
+        stale_resolved = notification("resolved", stale_start)
+        current_firing = notification("firing", current_start)
+        current_resolved = notification("resolved", current_start)
+        cases = (
+            ([stale_firing], [], "fresh firing notification missing"),
+            ([stale_firing, current_firing], [stale_resolved], "matching resolved notification missing"),
+            ([current_firing], [notification("resolved", current_start, "other")],
+             "matching resolved notification missing"),
+            ([current_firing], [notification("resolved", None)], "matching resolved notification missing"),
+            ([stale_firing, current_firing], [stale_resolved, current_resolved], None),
+        )
+        for firing, resolved, error in cases:
+            with self.subTest(firing=firing, resolved=resolved):
+                lab = Mock(project="disposable")
+                lab.query.side_effect = [[], [1], [], [1]]
+                lab.report.return_value = {"healthy": True}
+                lab.notifications.side_effect = [firing, firing + resolved]
+                lab.wait.side_effect = lambda predicate, seconds: predicate()
+                with patch("automation.incidents.datetime", wraps=datetime) as clock:
+                    clock.now.return_value = datetime(2030, 1, 1, tzinfo=timezone.utc)
+                    if error:
+                        with self.assertRaisesRegex(LabError, error):
+                            exercise(lab, "application")
+                    else:
+                        self.assertTrue(exercise(lab, "application")["notifications_verified"])
+                lab.run.assert_any_call("up", "-d", "--no-deps", "--no-build", "app")
 
     def test_suite_rejects_invalid_name_before_docker(self):
         from automation.incidents import run_suite

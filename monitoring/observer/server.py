@@ -97,7 +97,9 @@ class Handler(BaseHTTPRequestHandler):
         payload = json.loads(self.rfile.read(size))
         for alert in payload.get("alerts", []):
             notifications.append({"name": alert.get("labels", {}).get("alertname"),
-                                  "status": alert.get("status"), "time": time.time()})
+                                  "status": alert.get("status"), "time": time.time(),
+                                  "starts_at": alert.get("startsAt"),
+                                  "fingerprint": alert.get("fingerprint")})
         del notifications[:-100]
         self.send_response(200)
         self.end_headers()

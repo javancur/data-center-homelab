@@ -27,6 +27,27 @@ SCENARIOS = {
 SYNTHETIC = {"cpu": 95, "memory": 95, "disk": 0.01}
 
 
+# Run inside the observer, which has the pinned psycopg client and database access.
+AUTHENTICATION_PROBE = r"""
+import re
+import psycopg
+
+try:
+    with psycopg.connect(host="db", dbname="assets", user="lab_monitor",
+                         password="invalid", connect_timeout=2):
+        pass
+except psycopg.OperationalError as exc:
+    # libpq can discard SQLSTATE for errors during connection startup.
+    # Match only the pinned lab server's password rejection for this role.
+    if exc.sqlstate == "28P01" or (exc.sqlstate is None and re.search(
+            r'(?m)^.*\bFATAL:[ \t]+password authentication failed for user "lab_monitor"[ \t]*$',
+            str(exc))):
+        print("invalid password rejected")
+        raise SystemExit(0)
+raise SystemExit(1)
+"""
+
+
 def utc():
     return datetime.now(timezone.utc).isoformat()
 
@@ -47,6 +68,24 @@ def inject(lab, payload):
             "import sys,urllib.request; urllib.request.urlopen(urllib.request.Request("
             "'http://127.0.0.1:9100/exercise',data=sys.stdin.buffer.read()),timeout=3).close()",
             input_data=json.dumps(payload).encode(), timeout=10)
+
+
+def notification_occurrences(notifications, alert, status, since):
+    occurrences = set()
+    for notification in notifications:
+        if notification.get("name") != alert or notification.get("status") != status:
+            continue
+        starts_at = notification.get("starts_at")
+        fingerprint = notification.get("fingerprint")
+        if not isinstance(starts_at, str) or not isinstance(fingerprint, str) or not fingerprint:
+            continue
+        try:
+            started = datetime.fromisoformat(starts_at)
+        except ValueError:
+            continue
+        if started.tzinfo is not None and started >= since:
+            occurrences.add((fingerprint, starts_at))
+    return occurrences
 
 
 def exercise(lab, name):
@@ -97,14 +136,13 @@ def exercise(lab, name):
     elif name == "connection":
         started = time.monotonic()
         # Deliberately invalid credential, never an actual secret or role change.
-        result = lab.run("exec", "-T", "observer", "python", "-c",
-                         "import psycopg; psycopg.connect(host='db',dbname='assets',"
-                         "user='lab_monitor',password='invalid',connect_timeout=2)",
-                         check=False, timeout=10)
-        require(result.returncode != 0 and b"OperationalError" in result.stderr,
+        result = lab.run("exec", "-T", "observer", "python", "-",
+                         input_data=AUTHENTICATION_PROBE.encode(), check=False, timeout=10)
+        require(result.returncode == 0 and result.stdout.strip() == b"invalid password rejected",
                 "database credential rejection not observed")
-        require(bool(lab.query("lab_database_up == 1")),
-                "valid independent database monitor failed")
+        expression = f"timestamp(lab_database_up == 1) >= {time.time()}"
+        require(lab.wait(lambda: bool(lab.query(expression)), 30),
+                "fresh independent database monitor success not observed")
         report.update(observation="incorrect credential refused; normal monitor unaffected",
                       detection_seconds=time.monotonic() - started,
                       recovery_seconds=None, evidence="isolated authentication diagnostic")
@@ -115,7 +153,13 @@ def exercise(lab, name):
         expression += '}'
         require(lab.wait(lambda: not lab.query(expression), 60), "stale alert")
         started = time.monotonic()
-        wall = time.time()
+        wall = datetime.now(timezone.utc)
+        firing = set()
+
+        def firing_received():
+            firing.update(notification_occurrences(lab.notifications(), alert, "firing", wall))
+            return bool(firing)
+
         try:
             if name in SYNTHETIC:
                 inject(lab, {name: SYNTHETIC[name]})
@@ -129,9 +173,7 @@ def exercise(lab, name):
             report["timeline"].append({"at_utc": utc(), "event": "Prometheus alert firing"})
             report["detection_seconds"] = time.monotonic() - started
             if name != "monitoring":
-                require(lab.wait(lambda: any(n["name"] == alert and n["status"] == "firing"
-                                            and n["time"] >= wall for n in lab.notifications()), 45),
-                        "fresh firing notification missing")
+                require(lab.wait(firing_received, 45), "fresh firing notification missing")
         finally:
             recovery = time.monotonic()
             if name in SYNTHETIC:
@@ -141,9 +183,9 @@ def exercise(lab, name):
         require(lab.wait(lambda: not lab.query(expression) and lab.report()["healthy"]
                          and bool(lab.query("lab_http_up == 1")), 90), "recovery failed")
         if name != "monitoring":
-            require(lab.wait(lambda: any(n["name"] == alert and n["status"] == "resolved"
-                                        and n["time"] >= wall for n in lab.notifications()), 45),
-                    "fresh resolved notification missing")
+            require(lab.wait(lambda: bool(firing & notification_occurrences(
+                lab.notifications(), alert, "resolved", wall)), 45),
+                "matching resolved notification missing")
         report["recovery_seconds"] = time.monotonic() - recovery
         report["timeline"].append({"at_utc": utc(), "event": "service and alerts recovered"})
         report["notifications_verified"] = name != "monitoring"

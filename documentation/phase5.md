@@ -52,7 +52,7 @@ Each `incident` exercise runs in a fresh disposable lab. Expected and observed e
 
 | Scenario | Expected signal and investigation | Recovery and validation |
 |---|---|---|
-| application | `ServiceUnavailable`; probe, `compose ps`, app logs | Restore app; verify 200 probe, firing/resolved transitions and fresh notifications |
+| application | `ServiceUnavailable`; probe, `compose ps`, app logs | Restore app; verify 200 probe, firing/resolved transitions and matching notification occurrence (start time and fingerprint) |
 | database | `DatabaseUnavailable`; independent SQL probe, database logs | Restore db; verify SQL connection, app health and notification resolution |
 | proxy | `ServiceUnavailable`; Nginx health and logs | Restart web and verify probe; no public port exposure |
 | crash | Terminated virtual app process; health check, restart policy, logs | Recreate service and verify |
@@ -61,7 +61,7 @@ Each `incident` exercise runs in a fresh disposable lab. Expected and observed e
 | cpu | `SyntheticCPU` with 95%, labeled synthetic | Reset metric to normal; verify alert resolved |
 | memory | `SyntheticMemory` with 95%, labeled synthetic | Reset metric to normal; verify alert resolved |
 | disk | `SyntheticDisk` with 0.01 free ratio, labeled synthetic | Reset metric; no actual disk filling |
-| connection | Deliberately invalid lab_monitor password fails authentication | Verify authentication failure and normal monitor remains healthy; never change real credentials |
+| connection | Deliberately invalid lab_monitor password fails authentication | Verify PostgreSQL password rejection and a fresh successful independent probe; never change real credentials |
 | monitoring | `MonitoringTargetFailure` for observer | Restart observer; verify target healthy |
 | restore | Custom backup, manifest and isolated recovery proof | Validate original and recovered data fingerprints |
 

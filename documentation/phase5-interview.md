@@ -25,7 +25,7 @@ These are explanations of techniques practiced in a disposable virtual homelab. 
 21. **What does SHA-256 verify?** Byte-for-byte agreement with a recorded digest; without a trusted signer, it does not guarantee authenticity against a malicious editor.
 22. **How do you handle privilege separation?** Dedicated monitoring reader, limited scope, no superuser where unnecessary.
 23. **What is a synthetic alert?** A controlled metric forcing a threshold for test purposes, not a real resource-pressure incident.
-24. **How do you avoid false-positive alert tests?** Check preconditions and correlate firing and resolved notifications with the current exercise window.
+24. **How do you avoid false-positive alert tests?** Check preconditions and require a firing notification whose alert started during the exercise and match its start time and fingerprint to the resolved notification.
 25. **Why use fresh disposable Compose projects?** To isolate synthetic faults and data from the normal lab and simplify scoped cleanup.
 26. **Why does hard termination matter?** SIGKILL cannot run `finally`; incident tooling must document/manual reconcile any orphaned disposable resources.
 27. **What is a safe network simulation?** A refused connection to a known unbound virtual endpoint; not a dangerous host-level firewall change.
