@@ -56,8 +56,8 @@ def exercise(lab, name):
               "evidence": "synthetic" if name in SYNTHETIC else "isolated",
               "expected": "detect fault and validate recovery"}
     if name == "restore":
-        report["recovery"] = lab.backup_restore()
-        require(report["recovery"]["content_verified"], "restore mismatch")
+        report["recovery"] = lab.phase5_backup()
+        require(report["recovery"]["verification"]["fingerprint_verified"], "restore mismatch")
     elif name == "dns":
         result = lab.run("exec", "-T", "observer", "python", "-c",
                          "import socket; socket.getaddrinfo('phase5.invalid',80)",
