@@ -13,10 +13,21 @@ ROOT = Path(__file__).resolve().parent
 
 
 class Monitor(Lab):
+    def setup(self):
+        super().setup()
+        path = self.state / "grafana_password"
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        except FileExistsError:
+            return
+        with os.fdopen(fd, "w") as handle:
+            handle.write(secrets.token_hex(32))
+            os.fchmod(handle.fileno(), 0o444)
+
     def run(self, *args, input_data=None, timeout=120, check=True):
         env = dict(os.environ, LAB_SECRET_FILE=str(self.state / "password"),
                    LAB_APP_SECRET_FILE=str(self.state / "app_password"),
-                   GRAFANA_SECRET_FILE=str(self.state / "app_password"),
+                   GRAFANA_SECRET_FILE=str(self.state / "grafana_password"),
                    LAB_PORT=str(self.port), PROM_PORT=str(self.port + 1),
                    GRAFANA_PORT=str(self.port + 2))
         command = ["docker", "compose", "-p", self.project,
