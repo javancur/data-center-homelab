@@ -37,7 +37,7 @@ def main():
     sub.add_parser("network").add_argument("port", type=port_number)
     sub.add_parser("exercise").add_argument("name", choices=(*NAMES, "all"))
     sub.add_parser("infra").add_argument("action", choices=("setup", "start", "stop", "restart", "status", "resources", "logs", "backup"))
-    sub.add_parser("monitoring").add_argument("action", choices=("start", "stop", "status", "validate"))
+    sub.add_parser("monitoring").add_argument("action", choices=("start", "stop", "status", "validate", "resources"))
     args = parser.parse_args()
     code = 0
     try:
