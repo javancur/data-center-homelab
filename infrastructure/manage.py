@@ -57,12 +57,39 @@ class Lab:
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise LabError("Docker unavailable or timed out") from exc
         if check and result.returncode:
+            self.ci_diagnostics(result.stderr)
             raise LabError("Compose operation failed: " + args[0])
         return result
 
+    def ci_diagnostics(self, output):
+        if os.environ.get("GITHUB_ACTIONS") != "true" or self.project == "dch-phase3":
+            return
+        message = output.decode(errors="replace")
+        for name in ("password", "app_password"):
+            secret = self.state / name
+            if secret.is_file():
+                value = secret.read_text().strip()
+                if value:
+                    message = message.replace(value, "[redacted]")
+        message = message.replace(str(self.state), "[state]").replace(str(ROOT), "[repo]")
+        message = re.sub(r"\b[a-f0-9]{12,64}\b", "[identifier]", message)
+        message = re.sub(r"\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b", "[address]", message)
+        for line in message[-12000:].splitlines():
+            print("docker diagnostic: " + line, flush=True)
+
     def up(self):
         self.setup()
-        self.run("up", "-d", "--build", "--wait", "--wait-timeout", "120", timeout=300)
+        try:
+            self.run("up", "-d", "--build", "--wait", "--wait-timeout", "120", timeout=300)
+        except LabError:
+            if os.environ.get("GITHUB_ACTIONS") == "true" and self.project != "dch-phase3":
+                for args in (("ps", "-a"), ("logs", "--no-color", "--tail", "30")):
+                    try:
+                        result = self.run(*args, check=False, timeout=15)
+                        self.ci_diagnostics(result.stdout + result.stderr)
+                    except LabError as exc:
+                        print("diagnostic collection failed: " + str(exc), flush=True)
+            raise
 
     def down(self, volumes=False):
         if volumes and self.project == "dch-phase3":
