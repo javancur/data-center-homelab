@@ -76,19 +76,32 @@ def safe_archive(state, name):
     return target
 
 
-def load(state, name):
-    archive = safe_archive(state, name)
-    manifest_path = archive.with_suffix(".json")
-    if manifest_path.is_symlink():
-        raise LabError("manifest symlink prohibited")
-    for path in (archive, manifest_path):
-        info = path.lstat()
+def read_private_file(path, limit):
+    """Read bounded owned files with O_NOFOLLOW to avoid symlink races."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as handle:
+        info = os.fstat(handle.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
             raise LabError("invalid backup file")
         if stat.S_IMODE(info.st_mode) & 0o077:
             raise LabError("backup permissions too permissive")
-    data = archive.read_bytes()
-    manifest = json.loads(manifest_path.read_text())
+        if info.st_size > limit:
+            raise LabError("backup file too large")
+        data = handle.read(limit + 1)
+        if len(data) > limit:
+            raise LabError("backup file too large")
+        return data
+
+
+def load(state, name):
+    archive = safe_archive(state, name)
+    manifest_path = archive.with_suffix(".json")
+    data = read_private_file(archive, LIMIT)
+    manifest_bytes = read_private_file(manifest_path, 16384)
+    try:
+        manifest = json.loads(manifest_bytes)
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise LabError("invalid backup manifest JSON") from exc
     validate(data, manifest)
     return data, manifest
 
