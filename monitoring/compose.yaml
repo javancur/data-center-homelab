@@ -46,8 +46,9 @@ services:
     mem_limit: 256m
     cpus: 0.5
   observer:
+    secrets: [monitor_password]
     build: ../monitoring/observer
-    networks: [frontend]
+    networks: [frontend, backend]
     security_opt: [no-new-privileges:true]
     logging:
       driver: json-file
@@ -62,3 +63,6 @@ volumes:
 secrets:
   grafana_password:
     file: ${GRAFANA_SECRET_FILE:?run monitoring setup}
+
+  monitor_password:
+    file: ${MONITOR_SECRET_FILE:?run monitoring setup}
