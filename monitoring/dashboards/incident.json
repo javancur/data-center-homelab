@@ -69,7 +69,7 @@
     },
     {
       "id": 3,
-      "title": "lab_http_up",
+      "title": "http up",
       "description": "Scoped lab observation; see Phase 4 documentation for scope.",
       "type": "timeseries",
       "datasource": {
