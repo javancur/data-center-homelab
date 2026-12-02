@@ -1,8 +1,12 @@
 import json
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import psycopg
+
+
+COUNTERS = {"requests": 0, "errors": 0, "duration": 0.0}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -11,6 +15,30 @@ class Handler(BaseHTTPRequestHandler):
         super().setup()
 
     def do_GET(self):
+        if self.path == "/metrics":
+            body = (f'lab_app_requests_total {COUNTERS["requests"]}\n'
+                    f'lab_app_errors_total {COUNTERS["errors"]}\n'
+                    f'lab_app_request_duration_seconds_sum {COUNTERS["duration"]}\n'
+                    f'lab_app_request_duration_seconds_count {COUNTERS["requests"]}\n').encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; version=0.0.4")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        start = time.monotonic()
+        self.status_code = 500
+        try:
+            self.handle_request()
+        finally:
+            COUNTERS["requests"] += 1
+            COUNTERS["errors"] += int(self.status_code >= 400)
+            COUNTERS["duration"] += time.monotonic() - start
+
+    def send_response(self, code, message=None):
+        self.status_code = code
+        super().send_response(code, message)
+
+    def handle_request(self):
         if self.path not in ("/", "/health", "/assets"):
             self.send_error(404)
             return
