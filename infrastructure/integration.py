@@ -34,6 +34,9 @@ def main():
             lab.up()
             require(lab.wait(lambda: probe(port)), "startup HTTP")
             require(lab.counts() == [3, 1])
+            require(lab.sql("SELECT has_table_privilege('lab_reader','asset','SELECT')") == "t")
+            require(lab.sql("SELECT has_table_privilege('lab_reader','asset','INSERT')") == "f")
+            require(lab.sql("SELECT rolsuper FROM pg_roles WHERE rolname='lab_reader'") == "f")
             results["startup"] = True
             for service, name in (("web", "web-failure"), ("app", "app-termination"),
                                   ("db", "database-connectivity")):
@@ -64,6 +67,7 @@ def main():
             require(lab.counts() == [4, 1] and probe(port))
             results["persistent-storage"] = True
             results["backup-restoration"] = lab.backup_restore()
+            require(results["backup-restoration"]["content_verified"])
             require(lab.wait(lambda: lab.status()["healthy"]))
             print(json.dumps({"evidence": "live_virtual", "results": results}, indent=2))
         finally:
