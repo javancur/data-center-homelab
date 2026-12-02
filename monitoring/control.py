@@ -96,6 +96,16 @@ def integration():
                     return json.load(response)["data"]["result"]
 
             if not lab.wait(lambda: bool(query('lab_http_up == 1')), 60):
+                with urllib.request.urlopen(
+                        f"http://127.0.0.1:{port + 1}/api/v1/targets", timeout=3) as response:
+                    targets = json.load(response)["data"]["activeTargets"]
+                for target in targets:
+                    if target.get("labels", {}).get("job") == "observer":
+                        lab.ci_diagnostics(json.dumps({
+                            "health": target.get("health"),
+                            "lastError": target.get("lastError")}).encode())
+                result = lab.run("logs", "--no-color", "--tail", "30", "observer", check=False)
+                lab.ci_diagnostics(result.stdout + result.stderr)
                 raise LabError("observer scrape failed")
             started = time.monotonic()
             lab.run("stop", "app")
