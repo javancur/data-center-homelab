@@ -15,9 +15,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         try:
-            with psycopg.connect(host="db", dbname="assets", user="lab",
-                                 password=Path("/run/secrets/password").read_text().strip(),
-                                 connect_timeout=2, options="-c statement_timeout=2000") as conn:
+            with psycopg.connect(host="db", dbname="assets", user="lab_reader",
+                                 password=Path("/run/secrets/app_password").read_text().strip(),
+                                 connect_timeout=2, options="-c statement_timeout=2000 -c default_transaction_read_only=on") as conn:
                 count = conn.execute("SELECT count(*) FROM asset").fetchone()[0]
             status, data = 200, {"healthy": True, "synthetic_asset_count": count}
         except (OSError, psycopg.Error):
