@@ -17,6 +17,21 @@ from infrastructure.manage import Lab, LabError
 ROOT = Path(__file__).resolve().parent
 
 
+def monitoring_role_sql(password):
+    """Create/update only the dedicated non-privileged monitoring login."""
+    if not re.fullmatch(r"[a-f0-9]{64}", password):
+        raise LabError("invalid monitoring credential")
+    return (
+        "DO $monitor_role$ BEGIN "
+        "IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'lab_monitor') THEN "
+        "CREATE ROLE lab_monitor LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION; "
+        "END IF; END $monitor_role$;\n"
+        "ALTER ROLE lab_monitor WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION "
+        "PASSWORD '" + password + "';\n"
+        "ALTER ROLE lab_monitor SET default_transaction_read_only = on;\n"
+    )
+
+
 class Monitor(Lab):
     def setup(self):
         super().setup()
@@ -45,10 +60,7 @@ class Monitor(Lab):
         self.setup()
         self.run("up", "-d", "--build", "--wait", "db", "app", "web", timeout=300)
         password = (self.state / "monitor_password").read_text()
-        sql = ("DO $ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='lab_monitor') "
-               "THEN CREATE ROLE lab_monitor LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION; "
-               "END IF; END $; ALTER ROLE lab_monitor PASSWORD '" + password +
-               "'; ALTER ROLE lab_monitor SET default_transaction_read_only=on;")
+        sql = monitoring_role_sql(password)
         self.run("exec", "-T", "db", "psql", "-X", "-v", "ON_ERROR_STOP=1",
                  "-U", "lab", "-d", "assets", input_data=sql.encode())
         self.run("up", "-d", "--build", "--wait", "--wait-timeout", "120", timeout=300)
