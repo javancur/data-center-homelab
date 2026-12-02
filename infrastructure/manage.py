@@ -1,8 +1,10 @@
+import fcntl
 import hashlib
 import json
 import os
 import re
 import secrets
+import stat
 import subprocess
 import tempfile
 import time
@@ -27,16 +29,26 @@ class Lab:
     def setup(self):
         self.state.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.state.chmod(0o700)
-        secret = self.state / "password"
-        if not secret.exists():
-            fd = os.open(secret, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, "w") as handle:
-                handle.write(secrets.token_hex(32))
-        # Private parent directory; bind-mounted secret readable by container users.
-        secret.chmod(0o444)
+        for name in ("password", "app_password"):
+            secret = self.state / name
+            try:
+                fd = os.open(secret, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            except FileExistsError:
+                pass
+            else:
+                with os.fdopen(fd, "w") as handle:
+                    handle.write(secrets.token_hex(32))
+            fd = os.open(secret, os.O_RDONLY | os.O_NOFOLLOW)
+            with os.fdopen(fd) as handle:
+                info = os.fstat(handle.fileno())
+                if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                        or info.st_nlink != 1 or not re.fullmatch(r"[a-f0-9]{64}", handle.read())):
+                    raise LabError("invalid local secret")
+                os.fchmod(handle.fileno(), 0o444)
 
     def run(self, *args, input_data=None, timeout=120, check=True):
         env = dict(os.environ, LAB_SECRET_FILE=str(self.state / "password"),
+                   LAB_APP_SECRET_FILE=str(self.state / "app_password"),
                    LAB_PORT=str(self.port))
         try:
             result = subprocess.run(["docker", "compose", "-p", self.project, "-f",
@@ -45,7 +57,7 @@ class Lab:
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise LabError("Docker unavailable or timed out") from exc
         if check and result.returncode:
-            raise LabError("Compose operation failed")
+            raise LabError("Compose operation failed: " + args[0])
         return result
 
     def up(self):
@@ -67,32 +79,75 @@ class Lab:
         return [int(self.sql("SELECT count(*) FROM " + table, database))
                 for table in ("asset", "maintenance")]
 
+    def fingerprint(self, database="assets"):
+        return self.sql("""SELECT encode(sha256(convert_to(
+            jsonb_build_array(
+              (SELECT jsonb_agg(to_jsonb(a) ORDER BY id) FROM asset a),
+              (SELECT jsonb_agg(to_jsonb(m) ORDER BY id) FROM maintenance m)
+            )::text, 'UTF8')), 'hex')""", database)
+
     def backup_restore(self):
+        self.setup()
+        fd = os.open(self.state / "backup.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise LabError("backup already running") from exc
+            return self._backup_restore()
+
+    def _backup_restore(self):
         before = self.counts()
+        fingerprint = self.fingerprint()
         dump = self.run("exec", "-T", "db", "pg_dump", "-U", "lab", "-Fc", "assets").stdout
         if not dump.startswith(b"PGDMP") or len(dump) > 8 * 1024 * 1024:
             raise LabError("invalid or oversized backup")
         digest = hashlib.sha256(dump).hexdigest()
-        self.setup()
-        fd, path = tempfile.mkstemp(prefix="backup-", suffix=".dump", dir=self.state)
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(dump)
-        data = Path(path).read_bytes()
-        if hashlib.sha256(data).hexdigest() != digest:
-            raise LabError("checksum mismatch")
-        self.run("exec", "-T", "db", "pg_restore", "--list", input_data=data)
-        name = "restore_" + secrets.token_hex(6)
-        self.sql("CREATE DATABASE " + name)
+        fd, path = tempfile.mkstemp(prefix="pending-", suffix=".dump", dir=self.state)
+        pending = Path(path)
         try:
-            self.run("exec", "-T", "db", "pg_restore", "--exit-on-error",
-                     "-U", "lab", "-d", name, input_data=data)
-            after = self.counts(name)
-            if after != before or self.counts() != before:
-                raise LabError("restore count mismatch")
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(dump)
+            data = pending.read_bytes()
+            if hashlib.sha256(data).hexdigest() != digest:
+                raise LabError("checksum mismatch")
+            self.run("exec", "-T", "db", "pg_restore", "--list", input_data=data)
+            name = "restore_" + secrets.token_hex(6)
+            self.sql("CREATE DATABASE " + name)
+            try:
+                self.run("exec", "-T", "db", "pg_restore", "--exit-on-error",
+                         "-U", "lab", "-d", name, input_data=data)
+                after = self.counts(name)
+                if (after != before or self.counts() != before
+                        or self.fingerprint(name) != fingerprint or self.fingerprint() != fingerprint):
+                    raise LabError("restore content mismatch")
+            finally:
+                self.sql("DROP DATABASE " + name)
+            archive = pending.with_name("backup-" + secrets.token_hex(12) + ".dump")
+            sidecar = archive.with_suffix(".sha256")
+            fd = os.open(sidecar, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            try:
+                with os.fdopen(fd, "w") as handle:
+                    handle.write(digest + "\n")
+                pending.replace(archive)
+            except BaseException:
+                sidecar.unlink(missing_ok=True)
+                raise
+            self.retain_backups()
             return {"backup_bytes": len(data), "checksum_verified": True,
-                    "source_counts": before, "restored_counts": after, "source_unchanged": True}
+                    "source_counts": before, "restored_counts": after,
+                    "source_unchanged": True, "content_verified": True}
         finally:
-            self.sql("DROP DATABASE " + name)
+            pending.unlink(missing_ok=True)
+
+    def retain_backups(self):
+        archives = sorted((p for p in self.state.glob("backup-*.dump")
+                           if re.fullmatch(r"backup-[a-f0-9]{24}\.dump", p.name)
+                           and p.is_file() and not p.is_symlink()),
+                          key=lambda p: p.stat().st_mtime_ns, reverse=True)
+        for old in archives[3:]:
+            old.unlink()
+            old.with_suffix(".sha256").unlink(missing_ok=True)
 
     def status(self):
         raw = self.run("ps", "-a", "--format", "json").stdout.decode()
@@ -143,7 +198,6 @@ def action(name):
     if name != "start" and not (lab.state / "password").is_file():
         raise LabError("run setup first")
     if name == "start":
-        lab.setup()
         lab.up()
     elif name == "stop":
         lab.down()
