@@ -75,6 +75,33 @@ def exercise(lab, name):
         lab.run("exec", "-T", "observer", "python", "-c",
                 "import socket; socket.getaddrinfo('web',8080)", timeout=10)
         report["observation"] = "invalid DNS name rejected; service name resolves"
+    elif name == "network":
+        started = time.monotonic()
+        result = lab.run("exec", "-T", "observer", "python", "-c",
+                         "import socket; socket.create_connection(('127.0.0.1', 1), timeout=2)",
+                         check=False, timeout=10)
+        require(result.returncode != 0 and b"ConnectionRefusedError" in result.stderr,
+                "isolated TCP refusal was not observed")
+        lab.run("exec", "-T", "observer", "python", "-c",
+                "import socket; socket.create_connection(('web', 8080), timeout=2).close()",
+                timeout=10)
+        report.update(observation="isolated TCP refusal; Compose network connectivity unaffected",
+                      detection_seconds=time.monotonic() - started,
+                      recovery_seconds=0.0, evidence="isolated connectivity diagnostic")
+    elif name == "connection":
+        started = time.monotonic()
+        # Deliberately invalid credential, never an actual secret or role change.
+        result = lab.run("exec", "-T", "observer", "python", "-c",
+                         "import psycopg; psycopg.connect(host='db',dbname='assets',"
+                         "user='lab_monitor',password='invalid',connect_timeout=2)",
+                         check=False, timeout=10)
+        require(result.returncode != 0 and b"OperationalError" in result.stderr,
+                "database credential rejection not observed")
+        require(bool(lab.query("lab_database_up == 1")),
+                "valid independent database monitor failed")
+        report.update(observation="incorrect credential refused; normal monitor unaffected",
+                      detection_seconds=time.monotonic() - started,
+                      recovery_seconds=0.0, evidence="isolated authentication diagnostic")
     else:
         expression = 'ALERTS{alertname="' + alert + '",alertstate="firing"'
         if name == "monitoring":
@@ -88,6 +115,7 @@ def exercise(lab, name):
                 inject(lab, {name: SYNTHETIC[name]})
             elif name == "crash":
                 lab.run("kill", "-s", "SIGKILL", service)
+                lab.run("stop", service)
             else:
                 lab.run("stop", service)
             require(lab.wait(lambda: bool(lab.query(expression)), 60), "alert not firing")
