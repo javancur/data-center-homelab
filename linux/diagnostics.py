@@ -30,7 +30,8 @@ def cgroup(root=Path("/sys/fs/cgroup"), membership=Path("/proc/self/cgroup")):
     try:
         relative = next(x.split(":", 2)[2] for x in membership.read_text().splitlines()
                         if x.startswith("0::"))
-        path = root / relative.lstrip("/")
+        root = root.resolve()
+        path = (root / relative.lstrip("/")).resolve()
         if not path.is_dir():
             return {"status": "unavailable"}
         if not path.resolve().is_relative_to(root.resolve()):
@@ -55,7 +56,7 @@ def cgroup(root=Path("/sys/fs/cgroup"), membership=Path("/proc/self/cgroup")):
                 "memory_limit_bytes": limit,
                 "memory_percent": percentage(current, limit) if limit else None,
                 "cpu_quota_cores": min(cpu_limits, default=None)}
-    except (OSError, ValueError, StopIteration):
+    except (OSError, ValueError, StopIteration, ZeroDivisionError):
         return {"status": "unavailable"}
 
 
