@@ -116,7 +116,7 @@ class Lab:
                 continue
             raw = subprocess.run(["docker", "stats", "--no-stream", "--format",
                                   "{{.CPUPerc}} {{.MemPerc}}", cid],
-                                 capture_output=True, timeout=10, check=True).stdout.decode()
+                                 capture_output=True, timeout=10, check=False).stdout.decode()
             match = re.fullmatch(r"\s*([0-9.]+)%\s+([0-9.]+)%\s*", raw)
             if match:
                 result[service] = {"cpu_percent": float(match[1]), "memory_percent": float(match[2])}
