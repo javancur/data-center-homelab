@@ -1,4 +1,5 @@
 import json
+import time
 import os
 import secrets
 import socket
@@ -88,7 +89,26 @@ def integration():
             lab.up()
             if not lab.wait(lambda: lab.report()["healthy"], 90):
                 raise LabError("monitoring readiness failed")
-            print(json.dumps(lab.report()))
+            def query(expression):
+                from urllib.parse import urlencode
+                url = f"http://127.0.0.1:{port + 1}/api/v1/query?" + urlencode({"query": expression})
+                with urllib.request.urlopen(url, timeout=3) as response:
+                    return json.load(response)["data"]["result"]
+
+            if not lab.wait(lambda: bool(query('lab_http_up == 1')), 60):
+                raise LabError("observer scrape failed")
+            started = time.monotonic()
+            lab.run("stop", "app")
+            if not lab.wait(lambda: bool(query('ALERTS{alertname="ServiceUnavailable",alertstate="firing"}')), 60):
+                raise LabError("outage alert did not fire")
+            detection = time.monotonic() - started
+            started = time.monotonic()
+            lab.run("start", "app")
+            if not lab.wait(lambda: bool(query('lab_http_up == 1')) and not query(
+                    'ALERTS{alertname="ServiceUnavailable",alertstate="firing"}'), 60):
+                raise LabError("outage alert did not resolve")
+            print(json.dumps({"health": lab.report(), "detection_seconds": detection,
+                              "recovery_seconds": time.monotonic() - started}))
         finally:
             lab.down(volumes=True)
 
