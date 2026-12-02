@@ -179,8 +179,6 @@ class Lab:
         data = self.run("exec", "-T", "db", "pg_dump", "-U", "lab", "-Fc", "assets").stdout
         metadata = manifest_for(data, before, fingerprint)
         validate(data, metadata)
-        verification = restore(self, data, metadata)
-        metadata["recovery_test"] = "passed"
         filename = "backup-" + secrets.token_hex(12) + ".dump"
         archive = self.state / filename
         sidecar = archive.with_suffix(".json")
@@ -191,6 +189,16 @@ class Lab:
             with sidecar.open("x") as handle:
                 os.fchmod(handle.fileno(), 0o600)
                 json.dump(metadata, handle, sort_keys=True)
+            from infrastructure.recovery import load
+
+            # Verify the actual on-disk bytes, not only the in-memory pg_dump.
+            checked_data, checked_manifest = load(self.state, filename)
+            verification = restore(self, checked_data, checked_manifest)
+            metadata["recovery_test"] = "passed"
+            with sidecar.open("w") as handle:
+                json.dump(metadata, handle, sort_keys=True)
+            # Re-read the committed manifest and archive before reporting success.
+            load(self.state, filename)
             self.retain_phase5_backups()
         except BaseException:
             archive.unlink(missing_ok=True)
