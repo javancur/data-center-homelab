@@ -13,9 +13,13 @@ jobs:
       - run: python -m pip install ruff==0.11.13
       - run: bash -n linux/inventory.sh
       - run: shellcheck linux/inventory.sh
-      - run: ruff check linux tests
-      - run: python -m compileall -q linux tests
+      - run: ruff check linux networking automation tests
+      - run: python -m compileall -q linux networking automation tests
       - run: python -m unittest discover -s tests -v
       - run: bash linux/inventory.sh --format json > /tmp/inventory.json
       - run: python -m json.tool /tmp/inventory.json > /dev/null
       - run: bash linux/inventory.sh --format text > /dev/null
+
+      - run: bash -n automation/lab.sh
+      - run: shellcheck automation/lab.sh
+      - run: timeout 30 bash automation/lab.sh --format json exercise all
