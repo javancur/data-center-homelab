@@ -1,3 +1,4 @@
+import base64
 import json
 import time
 import os
@@ -9,6 +10,7 @@ import subprocess
 import tempfile
 import urllib.request
 from pathlib import Path
+from urllib.parse import urlencode
 
 from infrastructure.manage import Lab, LabError
 
@@ -71,6 +73,16 @@ class Monitor(Lab):
             raise LabError("monitoring operation failed: " + args[0])
         return result
 
+    def query(self, expression):
+        url = f"http://127.0.0.1:{self.ports()[0]}/api/v1/query?" + urlencode({"query": expression})
+        with urllib.request.urlopen(url, timeout=3) as response:
+            return json.load(response)["data"]["result"]
+
+    def notifications(self):
+        result = self.run("exec", "-T", "observer", "python", "-c",
+                          "import urllib.request; print(urllib.request.urlopen('http://localhost:9100/notifications', timeout=3).read().decode())", timeout=10)
+        return json.loads(result.stdout)
+
     def report(self):
         checks = {}
         for name, port, path in (("prometheus", self.ports()[0], "/-/ready"),
@@ -79,6 +91,14 @@ class Monitor(Lab):
                 with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=3) as response:
                     checks[name] = response.status == 200
             except OSError:
+                checks[name] = False
+        for name, expression in (("observer", 'up{job="observer"} == 1'),
+                                 ("alertmanager", 'up{job="alertmanager"} == 1'),
+                                 ("application", 'up{job="application"} == 1'),
+                                 ("database", "lab_database_up == 1")):
+            try:
+                checks[name] = bool(self.query(expression))
+            except (OSError, ValueError, KeyError):
                 checks[name] = False
         return {"healthy": all(checks.values()), "services": checks}
 
@@ -116,11 +136,14 @@ def integration():
             lab.up()
             if not lab.wait(lambda: lab.report()["healthy"], 90):
                 raise LabError("monitoring readiness failed")
-            def query(expression):
-                from urllib.parse import urlencode
-                url = f"http://127.0.0.1:{port + 1}/api/v1/query?" + urlencode({"query": expression})
-                with urllib.request.urlopen(url, timeout=3) as response:
-                    return json.load(response)["data"]["result"]
+            query = lab.query
+            token = base64.b64encode(("admin:" + (lab.state / "grafana_password").read_text()).encode()).decode()
+            request = urllib.request.Request(f"http://127.0.0.1:{lab.ports()[1]}/api/search?type=dash-db",
+                                             headers={"Authorization": "Basic " + token})
+            with urllib.request.urlopen(request, timeout=5) as response:
+                dashboards = {item["uid"] for item in json.load(response)}
+            if not {"overview", "linux", "app", "database", "incident"} <= dashboards:
+                raise LabError("dashboard provisioning failed")
 
             if not lab.wait(lambda: bool(query('lab_http_up == 1')), 60):
                 with urllib.request.urlopen(
@@ -138,12 +161,18 @@ def integration():
             lab.run("stop", "app")
             if not lab.wait(lambda: bool(query('ALERTS{alertname="ServiceUnavailable",alertstate="firing"}')), 60):
                 raise LabError("outage alert did not fire")
+            if not lab.wait(lambda: any(n["name"] == "ServiceUnavailable" and n["status"] == "firing"
+                                        for n in lab.notifications()), 45):
+                raise LabError("firing notification missing")
             detection = time.monotonic() - started
             started = time.monotonic()
             lab.run("start", "app")
             if not lab.wait(lambda: bool(query('lab_http_up == 1')) and not query(
                     'ALERTS{alertname="ServiceUnavailable",alertstate="firing"}'), 60):
                 raise LabError("outage alert did not resolve")
+            if not lab.wait(lambda: any(n["name"] == "ServiceUnavailable" and n["status"] == "resolved"
+                                        for n in lab.notifications()), 45):
+                raise LabError("resolved notification missing")
             print(json.dumps({"health": lab.report(), "detection_seconds": detection,
                               "recovery_seconds": time.monotonic() - started}))
         finally:
