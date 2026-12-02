@@ -5,10 +5,11 @@ services:
       POSTGRES_USER: lab
       POSTGRES_DB: assets
       POSTGRES_PASSWORD_FILE: /run/secrets/password
-    secrets: [password]
+    secrets: [password, app_password]
     volumes:
       - data:/var/lib/postgresql/data
-      - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - ./init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - ./roles.sql:/docker-entrypoint-initdb.d/02-roles.sql:ro
     networks: [backend]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U lab -d assets"]
@@ -25,7 +26,7 @@ services:
       options: {max-size: "1m", max-file: "2"}
   app:
     build: ./app
-    secrets: [password]
+    secrets: [app_password]
     networks: [backend, frontend]
     depends_on:
       db: {condition: service_healthy}
@@ -75,3 +76,6 @@ volumes:
 secrets:
   password:
     file: ${LAB_SECRET_FILE:?run setup first}
+
+  app_password:
+    file: ${LAB_APP_SECRET_FILE:?run setup first}
