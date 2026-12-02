@@ -3,7 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from infrastructure.manage import LabError
 from infrastructure.recovery import digest, load, manifest_for, restore, validate, safe_archive
@@ -122,6 +122,22 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(queries[0].split()[-1], queries[-1].split()[-1])
         self.assertNotIn("DROP DATABASE assets", queries)
 
+    def test_restoration_rejects_corrupt_content_before_database_access(self):
+        lab = Mock()
+        with self.assertRaises(LabError):
+            restore(lab, self.data[:-1], self.manifest)
+        lab.run.assert_not_called()
+        lab.sql.assert_not_called()
+
+    def test_restoration_rejects_tampered_expected_counts(self):
+        lab = Mock()
+        lab.counts.side_effect = [[3, 1], [3, 1]]
+        lab.fingerprint.side_effect = [self.fingerprint, self.fingerprint]
+        changed = dict(self.manifest, source_counts=[4, 1])
+        with self.assertRaises(LabError):
+            restore(lab, self.data, changed)
+        self.assertTrue(lab.sql.call_args_list[-1].args[0].startswith("DROP DATABASE restore_"))
+
     def test_cleanup_on_restore_failure(self):
         lab = Mock()
         lab.counts.return_value = [3, 1]
@@ -147,6 +163,35 @@ class IncidentTests(unittest.TestCase):
         with self.assertRaises(LabError):
             exercise(lab, "application")
         lab.run.assert_not_called()
+
+    def test_suite_rejects_invalid_name_before_docker(self):
+        from automation.incidents import run_suite
+        with patch("automation.incidents.Monitor") as monitor, self.assertRaises(LabError):
+            run_suite(("not-a-lab-failure",))
+        monitor.assert_not_called()
+
+    def test_suite_cleanup_runs_after_failure(self):
+        from automation.incidents import run_suite
+        with patch("automation.incidents.Monitor") as monitor, \\
+             patch("automation.incidents.exercise", side_effect=LabError("simulated failure")):
+            lab = monitor.return_value
+            lab.wait.return_value = True
+            lab.query.return_value = [1]
+            with self.assertRaises(LabError):
+                run_suite(("application",))
+            lab.down.assert_called_once_with(volumes=True)
+
+    def test_monitoring_diagnostics_redact_secrets(self):
+        from monitoring.control import Monitor
+        with tempfile.TemporaryDirectory() as state:
+            secret = "f" * 64
+            (Path(state) / "grafana_password").write_text(secret)
+            lab = Monitor("dch-phase3-123456abcdef", state)
+            with patch("infrastructure.manage.Lab.ci_diagnostics") as emit:
+                lab.ci_diagnostics(("credential " + secret).encode())
+            transmitted = emit.call_args.args[0]
+            self.assertNotIn(secret.encode(), transmitted)
+            self.assertIn(b"[redacted]", transmitted)
 
     def test_require(self):
         with self.assertRaises(LabError):
