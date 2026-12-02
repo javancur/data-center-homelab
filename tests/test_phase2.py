@@ -3,9 +3,10 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from automation.exercises import NAMES, exercise, local_service
-from linux.diagnostics import cgroup, health, permissions
+from linux.diagnostics import cgroup, diagnostics, health, permissions, service
 from networking.diagnostics import connectivity
 
 
@@ -54,3 +55,17 @@ class PhaseTwoTests(unittest.TestCase):
         result = subprocess.run(["bash", "automation/lab.sh", "diagnostics", "--cpu", "nan"],
                                 capture_output=True, timeout=5)
         self.assertEqual(result.returncode, 2)
+
+    def test_live_diagnostics(self):
+        report = diagnostics({"cpu": 100, "memory": 100, "disk": 100})
+        self.assertEqual(set(report["health"]), {"cpu", "memory", "disk"})
+        self.assertGreater(report["cpu_spec"]["affinity_cpus"], 0)
+        self.assertNotIn("hostname", json.dumps(report))
+
+    def test_service_timeout(self):
+        with patch("subprocess.run", side_effect=subprocess.TimeoutExpired("private-unit", 2)):
+            self.assertEqual(service("private-unit"), {"state": "unavailable"})
+
+    def test_unknown_exercise(self):
+        with self.assertRaises(ValueError):
+            exercise("unknown")
