@@ -14,7 +14,7 @@ from pathlib import Path
 from infrastructure.manage import LabError
 
 LIMIT = 8 * 1024 * 1024
-NAME = re.compile(r"backup-[a-f0-9]{24}\\.dump")
+NAME = re.compile(r"backup-[a-f0-9]{24}\.dump")
 
 
 def digest(data):
