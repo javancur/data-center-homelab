@@ -27,3 +27,7 @@ Act as the autonomous lead developer for assigned repository phases. Do not requ
 - Record exact commit SHA, workflow links, observed results, outstanding acceptance criteria and review disposition. Never infer success from an older commit.
 - If CI is pending, resume validation when results are available; do not claim completion. If tooling is unavailable, state the specific limitation.
 - Keep the PR in draft until all acceptance criteria are verified. Request owner approval before merging.
+
+## Mandatory quality gates
+
+Follow [Definition of Done](docs/quality/definition-of-done.md), [acceptance matrix](docs/quality/acceptance-matrix.md) and the PR template for every phase. Audit every requirement and subcriterion, record implementation/function, automated test, actual execution evidence, status and limitations. Inspect latest-head CI logs and generated artifacts independently. Resolve all blocking findings and repeat validation. Keep draft until every mandatory gate passes; never merge without explicit human approval. Update the final exact-head matrix in the PR body after validation. Historical green CI is not completion evidence for a new head.
