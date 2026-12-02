@@ -140,7 +140,10 @@ def action(name):
     if name == "setup":
         lab.setup()
         return {"setup": True}, 0
+    if name != "start" and not (lab.state / "password").is_file():
+        raise LabError("run setup first")
     if name == "start":
+        lab.setup()
         lab.up()
     elif name == "stop":
         lab.down()
