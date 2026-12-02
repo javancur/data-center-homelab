@@ -197,6 +197,28 @@ def integration():
                     raise LabError(alert + " did not recover")
                 results[alert] = {"detection_seconds": detected,
                                   "recovery_seconds": time.monotonic() - started}
+            def inject(payload):
+                lab.run("exec", "-T", "observer", "python", "-c",
+                        "import sys,urllib.request; urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:9100/exercise', data=sys.stdin.buffer.read()), timeout=3).close()",
+                        input_data=json.dumps(payload).encode(), timeout=10)
+
+            for key, value, alert in (("cpu", 95, "SyntheticCPU"), ("memory", 95, "SyntheticMemory"),
+                                      ("disk", 0.01, "SyntheticDisk"), ("errors", 0.9, "SyntheticErrors"),
+                                      ("latency", 2, "SyntheticLatency")):
+                expression = 'ALERTS{alertname="' + alert + '",alertstate="firing"}'
+                started = time.monotonic()
+                try:
+                    inject({key: value})
+                    if not lab.wait(lambda: bool(query(expression)), 45):
+                        raise LabError(alert + " did not fire")
+                    detected = time.monotonic() - started
+                finally:
+                    inject({})
+                started = time.monotonic()
+                if not lab.wait(lambda: not query(expression), 45):
+                    raise LabError(alert + " did not resolve")
+                results[alert] = {"evidence": "synthetic", "detection_seconds": detected,
+                                  "recovery_seconds": time.monotonic() - started}
             print(json.dumps({"health": lab.report(), "exercises": results}))
         except Exception:
             for args in (("ps", "-a"), ("logs", "--no-color", "--tail", "20")):
