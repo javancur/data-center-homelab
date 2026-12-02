@@ -18,3 +18,7 @@ class MonitoringTests(unittest.TestCase):
 
     def test_default_port(self):
         self.assertEqual(Monitor().port, 18080)
+
+    def test_monitoring_ports(self):
+        self.assertEqual(Monitor().ports(), (19090, 13000))
+        self.assertEqual(Monitor("dch-phase3-123456abcdef", port=20000).ports(), (20001, 20002))
