@@ -11,7 +11,7 @@
   "panels": [
     {
       "id": 1,
-      "title": "lab_uptime_seconds",
+      "title": "uptime seconds",
       "description": "Scoped lab observation; see Phase 4 documentation for scope.",
       "type": "timeseries",
       "datasource": {
@@ -40,7 +40,7 @@
     },
     {
       "id": 2,
-      "title": "lab_disk_available_bytes",
+      "title": "disk available bytes",
       "description": "Scoped lab observation; see Phase 4 documentation for scope.",
       "type": "timeseries",
       "datasource": {
@@ -69,7 +69,7 @@
     },
     {
       "id": 3,
-      "title": "rate(lab_network_receive_bytes_total[1m])",
+      "title": "rate(network receive bytes total[1m])",
       "description": "Scoped lab observation; see Phase 4 documentation for scope.",
       "type": "timeseries",
       "datasource": {
@@ -91,14 +91,14 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "bytes"
+          "unit": "Bps"
         },
         "overrides": []
       }
     },
     {
       "id": 4,
-      "title": "rate(lab_network_transmit_bytes_total[1m])",
+      "title": "rate(network transmit bytes total[1m])",
       "description": "Scoped lab observation; see Phase 4 documentation for scope.",
       "type": "timeseries",
       "datasource": {
@@ -120,7 +120,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "bytes"
+          "unit": "Bps"
         },
         "overrides": []
       }
