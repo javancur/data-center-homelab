@@ -3,6 +3,7 @@ import argparse
 import json
 import math
 
+from infrastructure.manage import action, LabError
 from automation.exercises import NAMES, exercise
 from linux.diagnostics import diagnostics, permissions, service
 from networking.diagnostics import connectivity
@@ -33,6 +34,7 @@ def main():
     sub.add_parser("service").add_argument("unit")
     sub.add_parser("network").add_argument("port", type=port_number)
     sub.add_parser("exercise").add_argument("name", choices=(*NAMES, "all"))
+    sub.add_parser("infra").add_argument("action", choices=("setup", "start", "stop", "restart", "status", "resources", "logs", "backup"))
     args = parser.parse_args()
     code = 0
     try:
@@ -51,11 +53,13 @@ def main():
             report = connectivity(args.port)
             code = 0 if all(report[k] for k in (
                 "local_name_resolution", "tcp_connected", "http_ok")) else 1
+        elif args.command == "infra":
+            report, code = action(args.action)
         else:
             results = [exercise(n) for n in (NAMES if args.name == "all" else (args.name,))]
             report = {"results": results}
             code = 0 if all(r["passed"] for r in results) else 1
-    except (OSError, ValueError, TimeoutError):
+    except (OSError, ValueError, TimeoutError, LabError):
         report = {"error": "operation unavailable or timed out"}
         code = 3
     if args.format == "json":

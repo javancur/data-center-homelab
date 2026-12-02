@@ -1,4 +1,4 @@
-# Data Center Homelab — Phases 1 and 2
+# Data Center Homelab — Phases 1–3
 Personal infrastructure operations lab targeting skills relevant to data center technician and production operations engineering roles. Independent learning project, not affiliated with Meta.
 
 ## Objectives
@@ -41,7 +41,8 @@ Container-visible CPU, memory, uptime and filesystem values may reflect the host
 ## Roadmap
 - Phase 1: inventory, documentation, tests and CI.
 - Phase 2: Linux diagnostics, cgroup v2 reporting and isolated break-fix exercises.
-- Phase 3: monitoring, alerting, incident drills and recovery evidence.
+- Phase 3: virtual server infrastructure and database recovery.
+- Future: monitoring and alerting.
 - Phase 4: supervised physical hardware practice where available.
 
 License: MIT.
@@ -55,3 +56,6 @@ bash automation/lab.sh permissions README.md
 python3 -m unittest discover -s tests -v
 ```
 CLI also supports `service UNIT` and `network PORT` (loopback only; use only authorized lab services). Exit codes: 0 healthy/pass, 1 warning/fault, 2 invalid arguments, 3 unavailable. No runtime dependencies beyond Python 3.10+ and Bash; systemctl optional. Resource models use 50 ms CPU, 1 MiB memory or 1 MiB temporary storage, not actual host pressure. No public ports or external DNS. See [architecture](documentation/architecture.md), [networking](documentation/networking.md), [exercises](incident-management/phase2-exercises.md), [decision tree](documentation/troubleshooting.md), [interview practice](documentation/interview.md), [RAID](storage/raid.md) and [hardware scenarios](hardware/failure-scenarios.md).
+
+## Phase 3
+Requires authorized Docker Engine and Compose v2. Run `bash infrastructure/lab.sh start`, `status`, `backup`, `stop` (same launcher). See [operations](documentation/phase3.md), [exercises](incident-management/phase3-exercises.md), [interview questions](documentation/phase3-interview.md). Integration: `python3 -m infrastructure.integration`. No public forwarding. Synthetic data only.
