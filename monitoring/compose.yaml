@@ -1,0 +1,68 @@
+services:
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=24h", "--storage.tsdb.retention.size=128MB"]
+    volumes:
+      - ../monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../monitoring/rules.yml:/etc/prometheus/rules.yml:ro
+      - metrics:/prometheus
+    ports: ["127.0.0.1:${PROM_PORT:-19090}:9090"]
+    networks: [frontend]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: json-file
+      options: {max-size: "1m", max-file: "2"}
+    mem_limit: 256m
+    cpus: 0.5
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--data.retention=24h"]
+    volumes:
+      - ../monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    networks: [frontend]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: json-file
+      options: {max-size: "1m", max-file: "2"}
+    mem_limit: 64m
+    cpus: 0.2
+  grafana:
+    image: grafana/grafana:12.1.1
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_password
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    secrets: [grafana_password]
+    volumes:
+      - ../monitoring/provisioning:/etc/grafana/provisioning:ro
+      - ../monitoring/dashboards:/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports: ["127.0.0.1:${GRAFANA_PORT:-13000}:3000"]
+    networks: [frontend]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: json-file
+      options: {max-size: "1m", max-file: "2"}
+    mem_limit: 256m
+    cpus: 0.5
+  observer:
+    secrets: [monitor_password]
+    build: ../monitoring/observer
+    networks: [frontend, backend]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: json-file
+      options: {max-size: "1m", max-file: "2"}
+    read_only: true
+    cap_drop: [ALL]
+    mem_limit: 64m
+    cpus: 0.2
+volumes:
+  metrics: {}
+  grafana_data: {}
+secrets:
+  grafana_password:
+    file: ${GRAFANA_SECRET_FILE:?run monitoring setup}
+
+  monitor_password:
+    file: ${MONITOR_SECRET_FILE:?run monitoring setup}

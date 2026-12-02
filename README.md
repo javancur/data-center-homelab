@@ -59,3 +59,9 @@ CLI also supports `service UNIT` and `network PORT` (loopback only; use only aut
 
 ## Phase 3
 Requires authorized Docker Engine and Compose v2. Run `bash infrastructure/lab.sh start`, `status`, `backup`, `stop` (same launcher). See [operations](documentation/phase3.md), [exercises](incident-management/phase3-exercises.md), [interview questions](documentation/phase3-interview.md). Integration: `python3 -m infrastructure.integration`. No public forwarding. Synthetic data only.
+
+## Phase 4 — Monitoring (optional)
+
+Run `python -m monitoring.control` for disposable integration validation. See [monitoring operations](documentation/phase4.md).
+
+Roadmap: 1 foundation; 2 Linux/networking; 3 Docker; 4 monitoring; 5 incident management and disaster recovery; 6 Python/Bash/SQL automation; 7 security hardening; 8 portfolio and interviews.

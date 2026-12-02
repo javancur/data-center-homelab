@@ -5,6 +5,7 @@ import math
 import subprocess
 
 from infrastructure.manage import action, LabError
+from monitoring.control import action as monitoring_action
 from automation.exercises import NAMES, exercise
 from linux.diagnostics import diagnostics, permissions, service
 from networking.diagnostics import connectivity
@@ -36,6 +37,7 @@ def main():
     sub.add_parser("network").add_argument("port", type=port_number)
     sub.add_parser("exercise").add_argument("name", choices=(*NAMES, "all"))
     sub.add_parser("infra").add_argument("action", choices=("setup", "start", "stop", "restart", "status", "resources", "logs", "backup"))
+    sub.add_parser("monitoring").add_argument("action", choices=("start", "stop", "status", "validate", "resources"))
     args = parser.parse_args()
     code = 0
     try:
@@ -54,6 +56,8 @@ def main():
             report = connectivity(args.port)
             code = 0 if all(report[k] for k in (
                 "local_name_resolution", "tcp_connected", "http_ok")) else 1
+        elif args.command == "monitoring":
+            report, code = monitoring_action(args.action)
         elif args.command == "infra":
             report, code = action(args.action)
         else:
