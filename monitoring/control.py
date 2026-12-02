@@ -53,6 +53,15 @@ class Monitor(Lab):
                  "-U", "lab", "-d", "assets", input_data=sql.encode())
         self.run("up", "-d", "--build", "--wait", "--wait-timeout", "120", timeout=300)
 
+    def ci_diagnostics(self, output):
+        for name in ("grafana_password", "monitor_password"):
+            path = self.state / name
+            if path.is_file() and not path.is_symlink():
+                value = path.read_bytes()
+                if value:
+                    output = output.replace(value, b"[redacted]")
+        super().ci_diagnostics(output)
+
     def run(self, *args, input_data=None, timeout=120, check=True):
         env = dict(os.environ, LAB_SECRET_FILE=str(self.state / "password"),
                    LAB_APP_SECRET_FILE=str(self.state / "app_password"),
@@ -173,8 +182,30 @@ def integration():
             if not lab.wait(lambda: any(n["name"] == "ServiceUnavailable" and n["status"] == "resolved"
                                         for n in lab.notifications()), 45):
                 raise LabError("resolved notification missing")
-            print(json.dumps({"health": lab.report(), "detection_seconds": detection,
-                              "recovery_seconds": time.monotonic() - started}))
+            results = {"application-outage": {"detection_seconds": detection,
+                       "recovery_seconds": time.monotonic() - started}}
+            for service, alert in (("db", "DatabaseUnavailable"), ("observer", "MonitoringTargetFailure")):
+                started = time.monotonic()
+                lab.run("stop", service)
+                expression = 'ALERTS{alertname="' + alert + '",alertstate="firing"}'
+                if not lab.wait(lambda: bool(query(expression)), 60):
+                    raise LabError(alert + " did not fire")
+                detected = time.monotonic() - started
+                started = time.monotonic()
+                lab.run("up", "-d", "--no-deps", "--no-build", service)
+                if not lab.wait(lambda: not query(expression) and lab.report()["healthy"], 90):
+                    raise LabError(alert + " did not recover")
+                results[alert] = {"detection_seconds": detected,
+                                  "recovery_seconds": time.monotonic() - started}
+            print(json.dumps({"health": lab.report(), "exercises": results}))
+        except Exception:
+            for args in (("ps", "-a"), ("logs", "--no-color", "--tail", "20")):
+                try:
+                    result = lab.run(*args, check=False, timeout=10)
+                    lab.ci_diagnostics(result.stdout + result.stderr)
+                except LabError:
+                    pass
+            raise
         finally:
             lab.down(volumes=True)
 
