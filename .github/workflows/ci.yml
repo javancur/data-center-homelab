@@ -34,11 +34,18 @@ jobs:
         run: |
           set -o pipefail
           timeout --signal=INT --kill-after=90 900 python -m automation.incidents | tee /tmp/phase5-incident-evidence.jsonl
+      - name: Phase 5 public recovery CLI and interruption acceptance
+        shell: bash
+        run: |
+          set -o pipefail
+          timeout --signal=INT --kill-after=120 1200 python -m infrastructure.recovery_integration | tee /tmp/phase5-recovery-acceptance.jsonl
       - name: Upload Phase 5 execution evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: phase5-incident-evidence
-          path: /tmp/phase5-incident-evidence.jsonl
+          path: |
+            /tmp/phase5-incident-evidence.jsonl
+            /tmp/phase5-recovery-acceptance.jsonl
           if-no-files-found: ignore
           retention-days: 14

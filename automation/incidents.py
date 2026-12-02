@@ -6,6 +6,7 @@ import tempfile
 import time
 from datetime import datetime, timezone
 
+from automation.termination import interruptible_cli
 from infrastructure.manage import LabError
 from infrastructure.recovery import load, validate
 from monitoring.control import Monitor
@@ -220,5 +221,9 @@ def run_suite(names):
     return {"results": reports}
 
 
-if __name__ == "__main__":
+def main():
     run_suite(SCENARIOS)
+
+
+if __name__ == "__main__":
+    raise SystemExit(interruptible_cli(main))

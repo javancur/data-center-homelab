@@ -10,6 +10,7 @@ from monitoring.control import action as monitoring_action
 from automation.exercises import NAMES, exercise
 from automation.incidents import SCENARIOS, run_suite
 from automation.reporting import report_template
+from automation.termination import interruptible_cli
 from linux.diagnostics import diagnostics, permissions, service
 from networking.diagnostics import connectivity
 
@@ -49,6 +50,12 @@ def main():
     recovery.add_argument("--directory", required=True)
     recovery.add_argument("--archive")
     args = parser.parse_args()
+    if args.command in ("incident", "recovery"):
+        return interruptible_cli(lambda: run(args))
+    return run(args)
+
+
+def run(args):
     code = 0
     try:
         if args.command == "diagnostics":

@@ -81,6 +81,8 @@ python -m automation.lab --format json recovery restore --directory "$HOME/phase
 
 `verify` checks the archive contents against its manifest without Docker. `validate` additionally checks that the recorded restoration test succeeded (it does not repeat restoration). `restore` repeats a real isolated restoration in a new disposable environment and verifies record counts and fingerprints. `create` itself validates the written archive, runs isolated restoration, and copies only verified synthetic backup bytes to the requested directory. Retention of copied user-owned archives is manual; automatic three-archive retention applies only inside the temporary lab. These archives are not encrypted; keep them private and delete them when no longer needed.
 
+CI runs the public Bash launcher through create, verify, validate, and restore with disposable data. It compares the saved checksum and schema evidence, and requires a truncated copy to fail verify, validate, and restore with redacted JSON and exit 3. The workflow also interrupts an observed application outage with SIGTERM. It checks the exact disposable Compose project for remaining containers, networks, volumes, and temporary state. Inspect `phase5-recovery-acceptance.jsonl` from the candidate's workflow before treating these checks as verified.
+
 ## Templates
 
 ### Incident report
@@ -114,7 +116,7 @@ State what happened, timeline, contributing system conditions, recovery actions,
 
 ## Operational safeguards and known limitations
 
-No host-level network changes, actual CPU/memory/disk exhaustion, privileged Docker or socket mounts. Failure injection targets only allowed Compose services in a random disposable project. Local state is removed after the run. A hard process kill or kernel crash may bypass Python cleanup; such remnants need a reviewed project-scoped cleanup, never an indiscriminate prune. The observer retains the alert start time and fingerprint so each firing notification can be matched to its resolution. The exercise rejects occurrences that started before fault injection. Human acknowledgements are outside the automated exercise. Some exercises intentionally share mechanisms; they do not prove distinct real network or connection fault modes. No continuous enterprise traffic, real on-call response or audited recovery SLA is represented.
+No host-level network changes, actual CPU/memory/disk exhaustion, privileged Docker or socket mounts. Failure injection targets only allowed Compose services in a random disposable project. The public Phase 5 incident and recovery commands unwind their cleanup on catchable SIGTERM (exit 143). A hard process kill or kernel crash may bypass Python cleanup; such remnants need a reviewed project-scoped cleanup, never an indiscriminate prune. The observer retains the alert start time and fingerprint so each firing notification can be matched to its resolution. The exercise rejects occurrences that started before fault injection. Human acknowledgements are outside the automated exercise. Some exercises intentionally share mechanisms; they do not prove distinct real network or connection fault modes. No continuous enterprise traffic, real on-call response or audited recovery SLA is represented.
 
 ## Verified execution evidence (2026-12-02)
 
