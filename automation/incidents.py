@@ -119,7 +119,8 @@ def run_suite(names):
                 require(lab.wait(lambda: lab.report()["healthy"]
                                  and bool(lab.query("lab_http_up == 1")), 90), "baseline unhealthy")
                 reports.append(exercise(lab, name))
-                print(json.dumps(reports[-1]), flush=True) if __name__ == "__main__" else None
+                if __name__ == "__main__":
+                    print(json.dumps(reports[-1]), flush=True)
             finally:
                 lab.down(volumes=True)
     return {"results": reports}
