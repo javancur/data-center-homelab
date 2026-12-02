@@ -64,8 +64,11 @@ def validate(data, manifest):
 def safe_archive(state, name):
     if not NAME.fullmatch(name):
         raise LabError("invalid backup filename")
-    base = Path(state).resolve(strict=True)
-    if base.is_symlink() or not base.is_dir():
+    raw = Path(state)
+    if raw.is_symlink():
+        raise LabError("backup directory symlink prohibited")
+    base = raw.resolve(strict=True)
+    if not base.is_dir():
         raise LabError("invalid backup directory")
     target = base / name
     if target.is_symlink():
