@@ -177,7 +177,7 @@ def integration():
                 raise LabError("firing notification missing")
             detection = time.monotonic() - started
             started = time.monotonic()
-            lab.run("start", "app")
+            lab.run("up", "-d", "--no-deps", "--no-build", "app")
             if not lab.wait(lambda: bool(query('lab_http_up == 1')) and not query(
                     'ALERTS{alertname="ServiceUnavailable",alertstate="firing"}'), 60):
                 raise LabError("outage alert did not resolve")
@@ -185,7 +185,8 @@ def integration():
                                         for n in lab.notifications()), 45):
                 raise LabError("resolved notification missing")
             results = {"application-outage": {"detection_seconds": detection,
-                       "recovery_seconds": time.monotonic() - started}}
+                       "recovery_seconds": time.monotonic() - started},
+                       "alert-notification-resolution": {"verified": True}}
             for service, alert in (("db", "DatabaseUnavailable"), ("observer", "MonitoringTargetFailure")):
                 started = time.monotonic()
                 lab.run("stop", service)
