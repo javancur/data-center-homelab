@@ -1,10 +1,13 @@
 import hashlib
+import json
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock
 
 from infrastructure.manage import LabError
-from infrastructure.recovery import digest, manifest_for, restore, validate, safe_archive
+from infrastructure.recovery import digest, load, manifest_for, restore, validate, safe_archive
+from infrastructure.recovery_cli import copy_backup, private_dir, workflow
 from automation.incidents import SCENARIOS, classify, exercise, require
 
 
@@ -42,6 +45,70 @@ class RecoveryTests(unittest.TestCase):
                 safe_archive(directory, "../password")
             with self.assertRaises(LabError):
                 safe_archive(directory, "backup-123.dump")
+
+    def test_disk_manifest_roundtrip_and_secure_copy(self):
+        name = "backup-" + "a" * 24 + ".dump"
+        with tempfile.TemporaryDirectory() as root:
+            source = Path(root) / "source"
+            destination = Path(root) / "destination"
+            source.mkdir(mode=0o700)
+            destination.mkdir(mode=0o700)
+            archive = source / name
+            sidecar = archive.with_suffix(".json")
+            archive.write_bytes(self.data)
+            sidecar.write_text(json.dumps(self.manifest))
+            archive.chmod(0o600)
+            sidecar.chmod(0o600)
+            self.assertEqual(load(source, name)[0], self.data)
+            self.assertTrue(copy_backup(source, destination, name)["integrity_verified"])
+            self.assertEqual(load(destination, name)[1]["sha256"], self.manifest["sha256"])
+
+    def test_offline_verification_rejects_corrupted_persisted_archive(self):
+        name = "backup-" + "b" * 24 + ".dump"
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / name
+            sidecar = archive.with_suffix(".json")
+            archive.write_bytes(self.data)
+            sidecar.write_text(json.dumps(self.manifest))
+            archive.chmod(0o600)
+            sidecar.chmod(0o600)
+            self.assertTrue(workflow("verify", directory, name)["checksum_verified"])
+            archive.write_bytes(self.data[:-1])
+            with self.assertRaises(LabError):
+                workflow("verify", directory, name)
+
+    def test_offline_verify_requires_explicit_private_directory(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root) / "public"
+            directory.mkdir(mode=0o755)
+            with self.assertRaises(LabError):
+                private_dir(directory)
+
+    def test_symlink_archive_rejected(self):
+        with tempfile.TemporaryDirectory() as root:
+            name = "backup-" + "c" * 24 + ".dump"
+            target = Path(root) / "elsewhere"
+            target.write_bytes(self.data)
+            (Path(root) / name).symlink_to(target)
+            with self.assertRaises(LabError):
+                load(root, name)
+
+    def test_copy_refuses_existing_destination_without_overwrite(self):
+        name = "backup-" + "d" * 24 + ".dump"
+        with tempfile.TemporaryDirectory() as root:
+            source = Path(root) / "source"
+            destination = Path(root) / "destination"
+            source.mkdir(mode=0o700)
+            destination.mkdir(mode=0o700)
+            (source / name).write_bytes(self.data)
+            (source / name).with_suffix(".json").write_text(json.dumps(self.manifest))
+            for path in (source / name, (source / name).with_suffix(".json")):
+                path.chmod(0o600)
+            existing = destination / name
+            existing.write_text("preserve")
+            with self.assertRaises(FileExistsError):
+                copy_backup(source, destination, name)
+            self.assertEqual(existing.read_text(), "preserve")
 
     def test_restoration_uses_isolated_database_and_drops_it(self):
         lab = Mock()
