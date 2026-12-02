@@ -167,6 +167,49 @@ class Lab:
         finally:
             pending.unlink(missing_ok=True)
 
+    def phase5_backup(self):
+        """Write verified archive and metadata only for a disposable integration project."""
+        from infrastructure.recovery import manifest_for, restore, validate
+
+        if self.project == "dch-phase3":
+            raise LabError("Phase 5 recovery commands require a disposable project")
+        self.setup()
+        before = self.counts()
+        fingerprint = self.fingerprint()
+        data = self.run("exec", "-T", "db", "pg_dump", "-U", "lab", "-Fc", "assets").stdout
+        metadata = manifest_for(data, before, fingerprint)
+        validate(data, metadata)
+        verification = restore(self, data, metadata)
+        metadata["recovery_test"] = "passed"
+        filename = "backup-" + secrets.token_hex(12) + ".dump"
+        archive = self.state / filename
+        sidecar = archive.with_suffix(".json")
+        try:
+            with archive.open("xb") as handle:
+                os.fchmod(handle.fileno(), 0o600)
+                handle.write(data)
+            with sidecar.open("x") as handle:
+                os.fchmod(handle.fileno(), 0o600)
+                json.dump(metadata, handle, sort_keys=True)
+            self.retain_phase5_backups()
+        except BaseException:
+            archive.unlink(missing_ok=True)
+            sidecar.unlink(missing_ok=True)
+            raise
+        return {"archive": filename, "manifest": sidecar.name, "verification": verification,
+                "checksum_verified": True}
+
+    def retain_phase5_backups(self):
+        archives = sorted((p for p in self.state.glob("backup-*.dump")
+                           if re.fullmatch(r"backup-[a-f0-9]{24}\\.dump", p.name)
+                           and p.is_file() and not p.is_symlink()
+                           and p.with_suffix(".json").is_file()
+                           and not p.with_suffix(".json").is_symlink()),
+                          key=lambda p: p.stat().st_mtime_ns, reverse=True)
+        for old in archives[3:]:
+            old.unlink()
+            old.with_suffix(".json").unlink()
+
     def retain_backups(self):
         archives = sorted((p for p in self.state.glob("backup-*.dump")
                            if re.fullmatch(r"backup-[a-f0-9]{24}\.dump", p.name)
