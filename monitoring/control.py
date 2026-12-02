@@ -1,0 +1,86 @@
+import json
+import os
+import secrets
+import socket
+import subprocess
+import tempfile
+import urllib.request
+from pathlib import Path
+
+from infrastructure.manage import Lab, LabError
+
+ROOT = Path(__file__).resolve().parent
+
+
+class Monitor(Lab):
+    def run(self, *args, input_data=None, timeout=120, check=True):
+        env = dict(os.environ, LAB_SECRET_FILE=str(self.state / "password"),
+                   LAB_APP_SECRET_FILE=str(self.state / "app_password"),
+                   GRAFANA_SECRET_FILE=str(self.state / "app_password"),
+                   LAB_PORT=str(self.port), PROM_PORT=str(self.port + 1),
+                   GRAFANA_PORT=str(self.port + 2))
+        command = ["docker", "compose", "-p", self.project,
+                   "-f", str(ROOT.parent / "infrastructure/compose.yaml"),
+                   "-f", str(ROOT / "compose.yaml"), *args]
+        try:
+            result = subprocess.run(command, env=env, input=input_data,
+                                    capture_output=True, timeout=timeout)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise LabError("monitoring Docker unavailable or timed out") from exc
+        if check and result.returncode:
+            self.ci_diagnostics(result.stderr)
+            raise LabError("monitoring operation failed: " + args[0])
+        return result
+
+    def report(self):
+        checks = {}
+        for name, port, path in (("prometheus", self.port + 1, "/-/ready"),
+                                 ("grafana", self.port + 2, "/api/health")):
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=3) as response:
+                    checks[name] = response.status == 200
+            except OSError:
+                checks[name] = False
+        return {"healthy": all(checks.values()), "services": checks}
+
+    def validate(self):
+        self.run("run", "--rm", "--no-deps", "--entrypoint", "promtool",
+                 "prometheus", "check", "config", "/etc/prometheus/prometheus.yml")
+        self.run("run", "--rm", "--no-deps", "--entrypoint", "promtool",
+                 "prometheus", "check", "rules", "/etc/prometheus/rules.yml")
+
+
+def action(name):
+    lab = Monitor()
+    if name == "start":
+        lab.up()
+    elif name == "stop":
+        lab.run("stop", "prometheus", "grafana", "alertmanager", "observer")
+        return {"stopped": True}, 0
+    elif name == "validate":
+        lab.setup()
+        lab.validate()
+        return {"validated": True}, 0
+    report = lab.report()
+    return report, 0 if report["healthy"] else 1
+
+
+def integration():
+    with tempfile.TemporaryDirectory() as directory:
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        lab = Monitor("dch-phase3-" + secrets.token_hex(6), directory, port)
+        try:
+            lab.setup()
+            lab.validate()
+            lab.up()
+            if not lab.wait(lambda: lab.report()["healthy"], 90):
+                raise LabError("monitoring readiness failed")
+            print(json.dumps(lab.report()))
+        finally:
+            lab.down(volumes=True)
+
+
+if __name__ == "__main__":
+    integration()
