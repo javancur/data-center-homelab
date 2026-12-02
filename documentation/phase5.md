@@ -115,3 +115,15 @@ State what happened, timeline, contributing system conditions, recovery actions,
 ## Operational safeguards and known limitations
 
 No host-level network changes, actual CPU/memory/disk exhaustion, privileged Docker or socket mounts. Failure injection targets only allowed Compose services in a random disposable project. Local state is removed after the run. A hard process kill or kernel crash may bypass Python cleanup; such remnants need a reviewed project-scoped cleanup, never an indiscriminate prune. Notification recency is checked against incident start time, but detailed alert fingerprints and acknowledgements are not yet captured. Some exercises intentionally share mechanisms; they do not prove distinct real network or connection fault modes. No continuous enterprise traffic, real on-call response or audited recovery SLA is represented.
+
+## Verified execution evidence (2026-12-02)
+
+[GitHub Actions run 46939109201](https://github.com/javancur/data-center-homelab/actions/runs/46939109201), commit `ad5313f8f834898c0ce618c90640c68b59b8dc15`: 50 unit tests and all 12 incident exercises passed, including prior infrastructure and monitoring integration. Evidence artifact: `phase5-incident-evidence` (ID 15639703223).
+
+| Case | Observed detection | Observed recovery | Validation |
+|---|---:|---:|---|
+| Application outage | 28.25 s | 10.10 s | Firing and resolved notifications verified |
+| Database outage | 18.23 s | 10.09 s | Firing and resolved notifications verified |
+| Backup restoration | Not measured | Not measured | 3 asset and 1 maintenance records; checksum, schema and fingerprint verified; source unchanged; truncated archive rejected |
+
+These are historical observations for that exact commit, not production SLA evidence or proof of subsequent commits. Monitoring-target notification delivery was not verified. TCP/DNS/authentication tests are negative diagnostics, not service outages. No human acknowledgement or RPO measurement was recorded.
