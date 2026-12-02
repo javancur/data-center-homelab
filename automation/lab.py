@@ -2,6 +2,7 @@
 import argparse
 import json
 import math
+import subprocess
 
 from infrastructure.manage import action, LabError
 from automation.exercises import NAMES, exercise
@@ -59,7 +60,7 @@ def main():
             results = [exercise(n) for n in (NAMES if args.name == "all" else (args.name,))]
             report = {"results": results}
             code = 0 if all(r["passed"] for r in results) else 1
-    except (OSError, ValueError, TimeoutError, LabError):
+    except (OSError, ValueError, TimeoutError, LabError, subprocess.SubprocessError):
         report = {"error": "operation unavailable or timed out"}
         code = 3
     if args.format == "json":
