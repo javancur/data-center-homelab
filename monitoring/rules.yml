@@ -1,0 +1,67 @@
+groups:
+  - name: lab
+    rules:
+      - alert: HighCPU
+        expr: lab_cpu_percent > 85
+        for: 10s
+        labels:
+          severity: warning
+        annotations:
+          summary: "HighCPU: investigate scoped lab metrics"
+          runbook: "documentation/phase4.md#alert-investigation"
+      - alert: HighMemory
+        expr: lab_memory_percent > 85
+        for: 10s
+        labels:
+          severity: warning
+        annotations:
+          summary: "HighMemory: investigate scoped lab metrics"
+          runbook: "documentation/phase4.md#alert-investigation"
+      - alert: LowDisk
+        expr: lab_disk_available_ratio < 0.1
+        for: 10s
+        labels:
+          severity: critical
+        annotations:
+          summary: "LowDisk: investigate scoped lab metrics"
+          runbook: "documentation/phase4.md#alert-investigation"
+      - alert: ServiceUnavailable
+        expr: lab_http_up == 0
+        for: 10s
+        labels:
+          severity: critical
+        annotations:
+          summary: "ServiceUnavailable: investigate scoped lab metrics"
+          runbook: "documentation/phase4.md#alert-investigation"
+      - alert: HTTPErrorRate
+        expr: lab_http_error_ratio > 0.2
+        for: 10s
+        labels:
+          severity: warning
+        annotations:
+          summary: "HTTPErrorRate: investigate scoped lab metrics"
+          runbook: "documentation/phase4.md#alert-investigation"
+      - alert: HighLatency
+        expr: lab_http_latency_seconds > 1
+        for: 10s
+        labels:
+          severity: warning
+        annotations:
+          summary: "HighLatency: investigate scoped lab metrics"
+          runbook: "documentation/phase4.md#alert-investigation"
+      - alert: DatabaseUnavailable
+        expr: lab_database_up == 0
+        for: 10s
+        labels:
+          severity: critical
+        annotations:
+          summary: "DatabaseUnavailable: investigate scoped lab metrics"
+          runbook: "documentation/phase4.md#alert-investigation"
+      - alert: MonitoringTargetFailure
+        expr: up == 0
+        for: 10s
+        labels:
+          severity: critical
+        annotations:
+          summary: "MonitoringTargetFailure: investigate scoped lab metrics"
+          runbook: "documentation/phase4.md#alert-investigation"
