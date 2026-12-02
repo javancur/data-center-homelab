@@ -113,6 +113,18 @@ class Lab:
               (SELECT jsonb_agg(to_jsonb(m) ORDER BY id) FROM maintenance m)
             )::text, 'UTF8')), 'hex')""", database)
 
+    def schema_fingerprint(self, database="assets"):
+        """Hash stable public asset/maintenance column definitions for recovery proof."""
+        return self.sql("""SELECT encode(sha256(convert_to(coalesce((
+            SELECT string_agg(
+                table_name || ':' || column_name || ':' || udt_name || ':' ||
+                ordinal_position::text || ':' || is_nullable,
+                E'\\n' ORDER BY table_name, ordinal_position)
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name IN ('asset', 'maintenance')), ''), 'UTF8')), 'hex')""",
+            database)
+
     def backup_restore(self):
         self.setup()
         fd = os.open(self.state / "backup.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
