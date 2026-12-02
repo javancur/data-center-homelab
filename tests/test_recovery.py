@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import Mock
 
 from infrastructure.manage import LabError
-from infrastructure.recovery import digest, load, manifest_for, restore, validate, safe_archive
+from infrastructure.recovery import digest, manifest_for, restore, validate, safe_archive
 from automation.incidents import SCENARIOS, classify, exercise, require
 
 
