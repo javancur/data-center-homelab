@@ -113,17 +113,23 @@ def restore(lab, data, manifest):
     name = "restore_" + secrets.token_hex(6)
     before = lab.counts()
     original = lab.fingerprint()
+    schema_before = lab.schema_fingerprint()
     lab.sql("CREATE DATABASE " + name)
     try:
         lab.run("exec", "-T", "db", "pg_restore", "--exit-on-error", "-U", "lab",
                 "-d", name, input_data=data)
         observed = lab.counts(name)
         actual_fingerprint = lab.fingerprint(name)
+        schema_after = lab.schema_fingerprint(name)
+        if schema_after != schema_before:
+            raise LabError("restored table schema differs from original")
         if observed != manifest["source_counts"] or actual_fingerprint != manifest["source_fingerprint"]:
             raise LabError("recovered dataset differs from backup manifest")
-        if lab.counts() != before or lab.fingerprint() != original:
+        if (lab.counts() != before or lab.fingerprint() != original
+                or lab.schema_fingerprint() != schema_before):
             raise LabError("original database changed during recovery")
         return {"isolated_restore": True, "recovered_counts": observed,
-                "fingerprint_verified": True, "original_unchanged": True}
+                "fingerprint_verified": True, "schema_verified": True,
+                "original_unchanged": True}
     finally:
         lab.sql("DROP DATABASE " + name)
