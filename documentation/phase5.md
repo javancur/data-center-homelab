@@ -114,7 +114,7 @@ State what happened, timeline, contributing system conditions, recovery actions,
 
 ## Operational safeguards and known limitations
 
-No host-level network changes, actual CPU/memory/disk exhaustion, privileged Docker or socket mounts. Failure injection targets only allowed Compose services in a random disposable project. Local state is removed after the run. A hard process kill or kernel crash may bypass Python cleanup; such remnants need a reviewed project-scoped cleanup, never an indiscriminate prune. Notification recency is checked against incident start time, but detailed alert fingerprints and acknowledgements are not yet captured. Some exercises intentionally share mechanisms; they do not prove distinct real network or connection fault modes. No continuous enterprise traffic, real on-call response or audited recovery SLA is represented.
+No host-level network changes, actual CPU/memory/disk exhaustion, privileged Docker or socket mounts. Failure injection targets only allowed Compose services in a random disposable project. Local state is removed after the run. A hard process kill or kernel crash may bypass Python cleanup; such remnants need a reviewed project-scoped cleanup, never an indiscriminate prune. The observer retains the alert start time and fingerprint so each firing notification can be matched to its resolution. The exercise rejects occurrences that started before fault injection. Human acknowledgements are outside the automated exercise. Some exercises intentionally share mechanisms; they do not prove distinct real network or connection fault modes. No continuous enterprise traffic, real on-call response or audited recovery SLA is represented.
 
 ## Verified execution evidence (2026-12-02)
 
