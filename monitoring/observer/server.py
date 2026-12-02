@@ -1,5 +1,6 @@
 import json
 import shutil
+import socket
 import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -29,6 +30,11 @@ def metrics():
     metrics.ticks = ticks
     delta = [a - b for a, b in zip(ticks, previous)]
     cpu = 100 * (1 - (delta[3] + delta[4]) / max(1, sum(delta))) if sum(delta) else 0
+    try:
+        with socket.create_connection(("app", 8000), timeout=2):
+            app_up = 1
+    except OSError:
+        app_up = 0
     values = {"lab_cpu_percent": cpu,
               "lab_memory_percent": 100 * (1 - mem["MemAvailable"] / mem["MemTotal"]),
               "lab_disk_available_ratio": disk.free / disk.total,
@@ -36,7 +42,7 @@ def metrics():
               "lab_uptime_seconds": uptime, "lab_http_up": up,
               "lab_http_latency_seconds": elapsed,
               "lab_http_error_ratio": sum(samples) / len(samples),
-              "lab_database_up": up,
+              "lab_database_up": up if app_up else float("nan"),
               "lab_probe_requests_total": getattr(metrics, "count", 0) + 1}
     metrics.count = values["lab_probe_requests_total"]
     with open("/proc/net/dev") as handle:
