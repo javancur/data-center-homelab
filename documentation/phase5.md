@@ -56,16 +56,30 @@ Each `incident` exercise runs in a fresh disposable lab. Expected and observed e
 | database | `DatabaseUnavailable`; independent SQL probe, database logs | Restore db; verify SQL connection, app health and notification resolution |
 | proxy | `ServiceUnavailable`; Nginx health and logs | Restart web and verify probe; no public port exposure |
 | crash | Terminated virtual app process; health check, restart policy, logs | Recreate service and verify |
-| network | Virtual ingress disruption proxy stopped (not a full packet-loss simulation) | Restore ingress; verify |
+| network | Scoped TCP connection to a deliberately unbound loopback port fails | Verify expected refusal and normal Compose connection; not packet-loss simulation |
 | dns | A reserved invalid domain fails, while Compose service name resolves | No host DNS modifications; verify service name |
 | cpu | `SyntheticCPU` with 95%, labeled synthetic | Reset metric to normal; verify alert resolved |
 | memory | `SyntheticMemory` with 95%, labeled synthetic | Reset metric to normal; verify alert resolved |
 | disk | `SyntheticDisk` with 0.01 free ratio, labeled synthetic | Reset metric; no actual disk filling |
-| connection | Database stopped to mimic refusal (overlaps database outage) | Restart db and verify independent probe |
+| connection | Deliberately invalid lab_monitor password fails authentication | Verify authentication failure and normal monitor remains healthy; never change real credentials |
 | monitoring | `MonitoringTargetFailure` for observer | Restart observer; verify target healthy |
 | restore | Custom backup, manifest and isolated recovery proof | Validate original and recovered data fingerprints |
 
 Run `python -m automation.lab --format json incident list` to list scenarios, `python -m automation.lab --format json incident application` to run one, or `python -m automation.incidents` for all twelve. These commands require authorized Docker Engine and Compose. The full suite can be expensive; CI execution is authoritative for Docker results. For local use, review volume and image resources beforehand.
+
+## Explicit backup and recovery CLI
+
+A persistent backup is created only when you explicitly choose a directory owned by the current user with permissions `0700`. The directory must already exist. Archive and JSON metadata are written with `0600` permissions and will not overwrite existing files. The source database is the synthetic disposable lab, never the persistent default project.
+
+```bash
+mkdir -m 700 -p "$HOME/phase5-safe-backups"
+python -m automation.lab --format json recovery create --directory "$HOME/phase5-safe-backups"
+python -m automation.lab --format json recovery verify --directory "$HOME/phase5-safe-backups" --archive backup-REPLACE_WITH_ACTUAL_ID.dump
+python -m automation.lab --format json recovery validate --directory "$HOME/phase5-safe-backups" --archive backup-REPLACE_WITH_ACTUAL_ID.dump
+python -m automation.lab --format json recovery restore --directory "$HOME/phase5-safe-backups" --archive backup-REPLACE_WITH_ACTUAL_ID.dump
+```
+
+`verify` checks the archive contents against its manifest without Docker. `validate` additionally checks that the recorded restoration test succeeded (it does not repeat restoration). `restore` repeats a real isolated restoration in a new disposable environment and verifies record counts and fingerprints. `create` itself validates the written archive, runs isolated restoration, and copies only verified synthetic backup bytes to the requested directory. Retention of copied user-owned archives is manual; automatic three-archive retention applies only inside the temporary lab. These archives are not encrypted; keep them private and delete them when no longer needed.
 
 ## Templates
 
