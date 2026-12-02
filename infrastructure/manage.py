@@ -209,7 +209,7 @@ class Lab:
 
     def retain_phase5_backups(self):
         archives = sorted((p for p in self.state.glob("backup-*.dump")
-                           if re.fullmatch(r"backup-[a-f0-9]{24}\\.dump", p.name)
+                           if re.fullmatch(r"backup-[a-f0-9]{24}\.dump", p.name)
                            and p.is_file() and not p.is_symlink()
                            and p.with_suffix(".json").is_file()
                            and not p.with_suffix(".json").is_symlink()),
