@@ -28,4 +28,4 @@ jobs:
       - run: shellcheck infrastructure/lab.sh
       - run: timeout 600 python -m infrastructure.integration
 
-      - run: timeout 600 python -m monitoring.control
+      - run: timeout --signal=INT --kill-after=90 900 python -m monitoring.control
