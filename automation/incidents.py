@@ -55,7 +55,11 @@ def exercise(lab, name):
     service, alert, _ = SCENARIOS[name]
     report = {"incident": name, "severity": severity, "started_at": utc(),
               "evidence": "synthetic" if name in SYNTHETIC else "isolated",
-              "expected": "detect fault and validate recovery"}
+              "expected": "detect fault and validate recovery",
+              "timeline": [{"at_utc": utc(), "event": "exercise started"}],
+              "acknowledged_at_utc": None,
+              "rto_objective_seconds": None,
+              "rpo_objective_seconds": None}
     if name == "restore":
         report["recovery"] = lab.phase5_backup()
         require(report["recovery"]["verification"]["fingerprint_verified"], "restore mismatch")
@@ -75,6 +79,8 @@ def exercise(lab, name):
         lab.run("exec", "-T", "observer", "python", "-c",
                 "import socket; socket.getaddrinfo('web',8080)", timeout=10)
         report["observation"] = "invalid DNS name rejected; service name resolves"
+        report["evidence"] = "isolated resolver diagnostic"
+        report["recovery_seconds"] = None
     elif name == "network":
         started = time.monotonic()
         result = lab.run("exec", "-T", "observer", "python", "-c",
@@ -87,7 +93,7 @@ def exercise(lab, name):
                 timeout=10)
         report.update(observation="isolated TCP refusal; Compose network connectivity unaffected",
                       detection_seconds=time.monotonic() - started,
-                      recovery_seconds=0.0, evidence="isolated connectivity diagnostic")
+                      recovery_seconds=None, evidence="isolated connectivity diagnostic")
     elif name == "connection":
         started = time.monotonic()
         # Deliberately invalid credential, never an actual secret or role change.
@@ -101,7 +107,7 @@ def exercise(lab, name):
                 "valid independent database monitor failed")
         report.update(observation="incorrect credential refused; normal monitor unaffected",
                       detection_seconds=time.monotonic() - started,
-                      recovery_seconds=0.0, evidence="isolated authentication diagnostic")
+                      recovery_seconds=None, evidence="isolated authentication diagnostic")
     else:
         expression = 'ALERTS{alertname="' + alert + '",alertstate="firing"'
         if name == "monitoring":
@@ -118,7 +124,9 @@ def exercise(lab, name):
                 lab.run("stop", service)
             else:
                 lab.run("stop", service)
+            report["timeline"].append({"at_utc": utc(), "event": "scoped fault injected"})
             require(lab.wait(lambda: bool(lab.query(expression)), 60), "alert not firing")
+            report["timeline"].append({"at_utc": utc(), "event": "Prometheus alert firing"})
             report["detection_seconds"] = time.monotonic() - started
             if name != "monitoring":
                 require(lab.wait(lambda: any(n["name"] == alert and n["status"] == "firing"
@@ -137,8 +145,10 @@ def exercise(lab, name):
                                         and n["time"] >= wall for n in lab.notifications()), 45),
                     "fresh resolved notification missing")
         report["recovery_seconds"] = time.monotonic() - recovery
+        report["timeline"].append({"at_utc": utc(), "event": "service and alerts recovered"})
         report["notifications_verified"] = name != "monitoring"
-    report.update(passed=True, closed_at=utc())
+    report["timeline"].append({"at_utc": utc(), "event": "validation completed"})
+    report.update(passed=True, observed_result="checks passed", closed_at=utc())
     return report
 
 
