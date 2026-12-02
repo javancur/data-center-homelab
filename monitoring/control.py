@@ -2,6 +2,8 @@ import json
 import time
 import os
 import secrets
+import stat
+import re
 import socket
 import subprocess
 import tempfile
@@ -16,21 +18,46 @@ ROOT = Path(__file__).resolve().parent
 class Monitor(Lab):
     def setup(self):
         super().setup()
-        path = self.state / "grafana_password"
-        try:
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        except FileExistsError:
-            return
-        with os.fdopen(fd, "w") as handle:
-            handle.write(secrets.token_hex(32))
-            os.fchmod(handle.fileno(), 0o444)
+        for name in ("grafana_password", "monitor_password"):
+            path = self.state / name
+            try:
+                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            except FileExistsError:
+                pass
+            else:
+                with os.fdopen(fd, "w") as handle:
+                    handle.write(secrets.token_hex(32))
+                    os.fchmod(handle.fileno(), 0o444)
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd) as handle:
+                info = os.fstat(handle.fileno())
+                if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                        or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o444
+                        or not re.fullmatch(r"[a-f0-9]{64}", handle.read(65))):
+                    raise LabError("invalid monitoring secret")
+
+    def ports(self):
+        return (19090, 13000) if self.project == "dch-phase3" else (self.port + 1, self.port + 2)
+
+    def up(self):
+        self.setup()
+        self.run("up", "-d", "--build", "--wait", "db", "app", "web", timeout=300)
+        password = (self.state / "monitor_password").read_text()
+        sql = ("DO $ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='lab_monitor') "
+               "THEN CREATE ROLE lab_monitor LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION; "
+               "END IF; END $; ALTER ROLE lab_monitor PASSWORD '" + password +
+               "'; ALTER ROLE lab_monitor SET default_transaction_read_only=on;")
+        self.run("exec", "-T", "db", "psql", "-X", "-v", "ON_ERROR_STOP=1",
+                 "-U", "lab", "-d", "assets", input_data=sql.encode())
+        self.run("up", "-d", "--build", "--wait", "--wait-timeout", "120", timeout=300)
 
     def run(self, *args, input_data=None, timeout=120, check=True):
         env = dict(os.environ, LAB_SECRET_FILE=str(self.state / "password"),
                    LAB_APP_SECRET_FILE=str(self.state / "app_password"),
                    GRAFANA_SECRET_FILE=str(self.state / "grafana_password"),
-                   LAB_PORT=str(self.port), PROM_PORT=str(self.port + 1),
-                   GRAFANA_PORT=str(self.port + 2))
+                   MONITOR_SECRET_FILE=str(self.state / "monitor_password"),
+                   LAB_PORT=str(self.port), PROM_PORT=str(self.ports()[0]),
+                   GRAFANA_PORT=str(self.ports()[1]))
         command = ["docker", "compose", "-p", self.project,
                    "-f", str(ROOT.parent / "infrastructure/compose.yaml"),
                    "-f", str(ROOT / "compose.yaml"), *args]
@@ -46,8 +73,8 @@ class Monitor(Lab):
 
     def report(self):
         checks = {}
-        for name, port, path in (("prometheus", self.port + 1, "/-/ready"),
-                                 ("grafana", self.port + 2, "/api/health")):
+        for name, port, path in (("prometheus", self.ports()[0], "/-/ready"),
+                                 ("grafana", self.ports()[1], "/api/health")):
             try:
                 with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=3) as response:
                     checks[name] = response.status == 200
