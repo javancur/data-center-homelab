@@ -8,6 +8,7 @@ import psycopg
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 notifications = []
+synthetic = {}
 samples = []
 
 
@@ -51,6 +52,8 @@ def metrics():
               "lab_database_up": db_up,
               "lab_database_query_seconds": time.monotonic() - db_start,
               "lab_probe_requests_total": getattr(metrics, "count", 0) + 1}
+    for key, value in synthetic.items():
+        values["lab_synthetic_" + key] = value
     metrics.count = values["lab_probe_requests_total"]
     with open("/proc/net/dev") as handle:
         rows = [line.split(":")[1].split() for line in handle if ":" in line]
@@ -77,6 +80,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         size = int(self.headers.get("Content-Length", "0"))
+        if self.path == "/exercise" and self.client_address[0] == "127.0.0.1" and 0 < size <= 1024:
+            payload = json.loads(self.rfile.read(size))
+            allowed = {"cpu": 95, "memory": 95, "disk": 0.01, "errors": 0.9, "latency": 2}
+            if payload not in ({}, *({key: value} for key, value in allowed.items())):
+                self.send_error(400)
+                return
+            synthetic.clear()
+            synthetic.update(payload)
+            self.send_response(200)
+            self.end_headers()
+            return
         if self.path != "/notify" or not 0 < size <= 65536:
             self.send_error(400)
             return
