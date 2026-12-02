@@ -18,9 +18,9 @@ def probe(port):
         conn.close()
 
 
-def require(condition):
+def require(condition, stage="unspecified"):
     if not condition:
-        raise LabError("integration assertion failed")
+        raise LabError("integration assertion failed: " + stage)
 
 
 def main():
@@ -32,15 +32,15 @@ def main():
         results = {}
         try:
             lab.up()
-            require(lab.wait(lambda: probe(port)))
+            require(lab.wait(lambda: probe(port)), "startup HTTP")
             require(lab.counts() == [3, 1])
             results["startup"] = True
             for service, name in (("web", "web-failure"), ("app", "app-termination"),
                                   ("db", "database-connectivity")):
                 lab.run("stop", service)
-                require(lab.wait(lambda: not probe(port)))
+                require(lab.wait(lambda: not probe(port)), name + " detection")
                 lab.run("start", service)
-                require(lab.wait(lambda: probe(port)))
+                require(lab.wait(lambda: probe(port)), name + " recovery")
                 results[name] = True
             bad = lab.run("exec", "-T", "web", "nginx", "-t", "-c",
                           "/nonexistent.conf", check=False)
@@ -53,8 +53,10 @@ def main():
             lab.run("stop", "app", "web")
             lab.run("start", "web")
             require(lab.wait(lambda: not probe(port)))
+            lab.run("start", "db")
+            lab.run("start", "app")
             lab.up()
-            require(lab.wait(lambda: probe(port)))
+            require(lab.wait(lambda: probe(port)), "dependency recovery")
             results["dependency-failure"] = True
             lab.sql("INSERT INTO asset VALUES ('SIM-104','compute','healthy')")
             lab.down()
