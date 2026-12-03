@@ -106,22 +106,38 @@ def docker(*args):
     return result.stdout.strip()
 
 
+def owned_app_snapshot(directory, inventory):
+    candidates = {}
+    for line in inventory.splitlines():
+        project, state, health, mounts = line.split(" ", 3)
+        if not PROJECT.fullmatch(project):
+            continue
+        for mount in json.loads(mounts) or ():
+            source = Path(mount["Source"])
+            if (mount["Type"] == "bind" and mount["Destination"] == "/run/secrets/app_password"
+                    and source.name == "app_password" and source.parent.parent == directory):
+                candidates.setdefault(project, set()).add((state, health))
+                break
+    require(len(candidates) <= 1, "ambiguous disposable incident project")
+    if not candidates:
+        return None
+    project, states = next(iter(candidates.items()))
+    healthy = ("running", "healthy") in states
+    stopped = all(state in ("exited", "dead") for state, _ in states) and any(
+        state == "exited" for state, _ in states
+    )
+    return project, healthy, stopped
+
+
 def disposable_app(directory):
     ids = docker("ps", "-a", "-q", "--filter", "label=com.docker.compose.service=app").splitlines()
     if not ids:
         return None
-    # Inspect only the fields needed to establish ownership and app state.
-    fmt = ("{{index .Config.Labels \"com.docker.compose.project\"}} "
-           "{{.State.Status}} {{json .Mounts}}")
-    candidates = []
-    for line in docker("inspect", "--format", fmt, *ids).splitlines():
-        project, state, mounts = line.split(" ", 2)
-        if PROJECT.fullmatch(project) and any(
-            Path(mount["Source"]).is_relative_to(directory) for mount in json.loads(mounts)
-        ):
-            candidates.append((project, state))
-    require(len(candidates) <= 1, "ambiguous disposable incident project")
-    return candidates[0] if candidates else None
+    # Only inspect labels, state and mount metadata; never read a secret file.
+    fmt = ('{{index .Config.Labels "com.docker.compose.project"}} '
+           '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} '
+           '{{json .Mounts}}')
+    return owned_app_snapshot(directory, docker("inspect", "--format", fmt, *dict.fromkeys(ids)))
 
 
 def project_resources(project):
@@ -137,14 +153,18 @@ def interrupted_run(directory):
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                start_new_session=True)
     project = None
+    healthy_seen = False
     try:
         deadline = time.monotonic() + 270
         while time.monotonic() < deadline:
             require(process.poll() is None, "incident exited before interruption")
             active = disposable_app(directory)
             if active:
-                project, state = active
-                if state == "exited":
+                observed, healthy, stopped = active
+                require(project in (None, observed), "disposable project identity changed")
+                project = observed
+                healthy_seen = healthy_seen or healthy
+                if stopped and healthy_seen:
                     break
             time.sleep(0.5)
         else:
@@ -155,7 +175,7 @@ def interrupted_run(directory):
         require(not any(project_resources(project)), "disposable Docker resources survived interruption")
         require(not any(directory.iterdir()), "disposable state survived interruption")
         return {"check": "interrupted_incident_cleanup", "signal": "SIGTERM", "exit_code": 143,
-                "outage_observed": True, "containers_remaining": 0, "networks_remaining": 0,
+                "healthy_baseline_observed": True, "outage_observed": True, "containers_remaining": 0, "networks_remaining": 0,
                 "volumes_remaining": 0, "temporary_state_removed": True, "passed": True}
     finally:
         if process.poll() is None:
