@@ -16,6 +16,10 @@ from infrastructure.recovery import NAME
 ROOT = Path(__file__).resolve().parents[1]
 CLI = ("bash", "automation/lab.sh", "--format", "json")
 PROJECT = re.compile(r"dch-phase3-[a-f0-9]{12}")
+GONE = re.compile(
+    r"Error(?: response from daemon)?: No such (?:object|container): ([a-f0-9]{12,64})",
+    re.IGNORECASE,
+)
 
 
 def require(condition, message):
@@ -129,6 +133,29 @@ def owned_app_snapshot(directory, inventory):
     return project, healthy, stopped
 
 
+def inspect_inventory(ids, fmt):
+    result = subprocess.run(("docker", "container", "inspect", "--format", fmt, *ids),
+                            capture_output=True, text=True, timeout=20)
+    if not result.returncode:
+        return result.stdout
+    # Compose can replace an app between list and inspect. Only an exact missing
+    # ID from this snapshot is retryable; discard the entire partial snapshot.
+    lines = [line.strip() for line in result.stderr.splitlines() if line.strip()]
+    missing = [GONE.fullmatch(line) for line in lines]
+    if missing and all(m is not None and m.group(1) in ids for m in missing):
+        return None
+    detail = result.stderr.lower()
+    if "permission denied" in detail or "access denied" in detail:
+        category = "permission denied"
+    elif "cannot connect" in detail or "is the docker daemon running" in detail:
+        category = "daemon unavailable"
+    elif "template" in detail:
+        category = "template error"
+    else:
+        category = "unexpected CLI error"
+    raise RuntimeError(f"Docker inspect observation failed ({category}; exit {result.returncode})")
+
+
 def disposable_app(directory):
     ids = docker("ps", "-a", "-q", "--filter", "label=com.docker.compose.service=app").splitlines()
     if not ids:
@@ -137,7 +164,8 @@ def disposable_app(directory):
     fmt = ('{{index .Config.Labels "com.docker.compose.project"}} '
            '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} '
            '{{json .Mounts}}')
-    return owned_app_snapshot(directory, docker("inspect", "--format", fmt, *dict.fromkeys(ids)))
+    inventory = inspect_inventory(tuple(dict.fromkeys(ids)), fmt)
+    return None if inventory is None else owned_app_snapshot(directory, inventory)
 
 
 def project_resources(project):

@@ -1,9 +1,11 @@
 """Ownership and observed-outage regressions for the live Compose acceptance probe."""
 import json
+import subprocess
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from infrastructure.recovery_integration import owned_app_snapshot
+from infrastructure.recovery_integration import inspect_inventory, owned_app_snapshot
 
 ROOT = Path("/tmp/private-ci-run")
 PROJECT = "dch-phase3-123456789abc"
@@ -41,3 +43,29 @@ class OwnershipTests(unittest.TestCase):
             row("exited", destination="/tmp/other"),
             row("exited", project="dch-phase3"),
         ])))
+
+
+class InspectInventoryTests(unittest.TestCase):
+    def test_transient_disappearance_discards_partial_output(self):
+        container = "987654321abc"
+        for prefix in ("Error: No such object:", "Error response from daemon: No such container:"):
+            result = subprocess.CompletedProcess([], 1, "partial output", f"{prefix} {container}\n")
+            with self.subTest(prefix=prefix), patch(
+                "infrastructure.recovery_integration.subprocess.run", return_value=result
+            ):
+                self.assertIsNone(inspect_inventory((container,), "format"))
+
+    def test_genuine_errors_are_redacted_and_not_retryable(self):
+        container = "987654321abc"
+        errors = (
+            (f"Error: No such object: {container}\npermission denied at a private path", "permission denied"),
+            ("Cannot connect to the Docker daemon at a private path", "daemon unavailable"),
+            ("template parsing error near a private value", "template error"),
+            ("Error: No such object: 123456789abc", "unexpected CLI error"),
+        )
+        for stderr, category in errors:
+            result = subprocess.CompletedProcess([], 1, "", stderr)
+            with self.subTest(category=category), patch(
+                "infrastructure.recovery_integration.subprocess.run", return_value=result
+            ), self.assertRaisesRegex(RuntimeError, rf"{category}; exit 1"):
+                inspect_inventory((container,), "format")
