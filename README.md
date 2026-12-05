@@ -1,4 +1,4 @@
-# Data Center Homelab — Phases 1–3
+# Data Center Homelab — Phases 1–5 (Phase 5 in review)
 Personal infrastructure operations lab targeting skills relevant to data center technician and production operations engineering roles. Independent learning project, not affiliated with Meta.
 
 ## Objectives
@@ -42,8 +42,8 @@ Container-visible CPU, memory, uptime and filesystem values may reflect the host
 - Phase 1: inventory, documentation, tests and CI.
 - Phase 2: Linux diagnostics, cgroup v2 reporting and isolated break-fix exercises.
 - Phase 3: virtual server infrastructure and database recovery.
-- Future: monitoring and alerting.
-- Phase 4: supervised physical hardware practice where available.
+- Phase 4: optional Prometheus, Grafana and Alertmanager monitoring.
+- Phase 5: incident management and isolated disaster recovery (under validation).
 
 License: MIT.
 
@@ -65,3 +65,20 @@ Requires authorized Docker Engine and Compose v2. Run `bash infrastructure/lab.s
 Run `python -m monitoring.control` for disposable integration validation. See [monitoring operations](documentation/phase4.md).
 
 Roadmap: 1 foundation; 2 Linux/networking; 3 Docker; 4 monitoring; 5 incident management and disaster recovery; 6 Python/Bash/SQL automation; 7 security hardening; 8 portfolio and interviews.
+
+## Phase 5 — Incident management and disaster recovery (development)
+
+The Phase 5 branch adds a disposable, virtual incident runner and manifest-backed PostgreSQL recovery proof. The new twelve-scenario suite includes synthetic CPU/memory/disk metrics and actual scoped service interruptions. Execution does not imply production experience. See [Phase 5 procedures and limitations](documentation/phase5.md) and [incident/DR interview preparation](documentation/phase5-interview.md).
+
+```bash
+python -m automation.lab --format json incident list
+python -m automation.lab --format json incident application
+python -m automation.incidents
+mkdir -m 700 -p "$HOME/phase5-safe-backups"
+python -m automation.lab --format json recovery create --directory "$HOME/phase5-safe-backups"
+# Use the actual backup filename returned by recovery create:
+python -m automation.lab --format json recovery verify --directory "$HOME/phase5-safe-backups" --archive backup-REPLACE_WITH_ACTUAL_ID.dump
+python -m automation.lab --format json incident report --scenario application
+```
+
+The full integration suite requires Docker Compose and synthetic data only. Phase 5 validation is pending. Remaining limits: networking exercises are bounded connection diagnostics rather than host-level packet loss; restart/crash behavior and cleanup require CI verification; measured results are not available until the full integration suite completes. See Phase 5 docs. 

@@ -113,6 +113,18 @@ class Lab:
               (SELECT jsonb_agg(to_jsonb(m) ORDER BY id) FROM maintenance m)
             )::text, 'UTF8')), 'hex')""", database)
 
+    def schema_fingerprint(self, database="assets"):
+        """Hash stable public asset/maintenance column definitions for recovery proof."""
+        return self.sql("""SELECT encode(sha256(convert_to(coalesce((
+            SELECT string_agg(
+                table_name || ':' || column_name || ':' || udt_name || ':' ||
+                ordinal_position::text || ':' || is_nullable,
+                E'\\n' ORDER BY table_name, ordinal_position)
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name IN ('asset', 'maintenance')), ''), 'UTF8')), 'hex')""",
+            database)
+
     def backup_restore(self):
         self.setup()
         fd = os.open(self.state / "backup.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
@@ -166,6 +178,57 @@ class Lab:
                     "source_unchanged": True, "content_verified": True}
         finally:
             pending.unlink(missing_ok=True)
+
+    def phase5_backup(self):
+        """Write verified archive and metadata only for a disposable integration project."""
+        from infrastructure.recovery import manifest_for, restore, validate
+
+        if self.project == "dch-phase3":
+            raise LabError("Phase 5 recovery commands require a disposable project")
+        self.setup()
+        before = self.counts()
+        fingerprint = self.fingerprint()
+        data = self.run("exec", "-T", "db", "pg_dump", "-U", "lab", "-Fc", "assets").stdout
+        metadata = manifest_for(data, before, fingerprint)
+        validate(data, metadata)
+        filename = "backup-" + secrets.token_hex(12) + ".dump"
+        archive = self.state / filename
+        sidecar = archive.with_suffix(".json")
+        try:
+            with archive.open("xb") as handle:
+                os.fchmod(handle.fileno(), 0o600)
+                handle.write(data)
+            with sidecar.open("x") as handle:
+                os.fchmod(handle.fileno(), 0o600)
+                json.dump(metadata, handle, sort_keys=True)
+            from infrastructure.recovery import load
+
+            # Verify the actual on-disk bytes, not only the in-memory pg_dump.
+            checked_data, checked_manifest = load(self.state, filename)
+            verification = restore(self, checked_data, checked_manifest)
+            metadata["recovery_test"] = "passed"
+            with sidecar.open("w") as handle:
+                json.dump(metadata, handle, sort_keys=True)
+            # Re-read the committed manifest and archive before reporting success.
+            load(self.state, filename)
+            self.retain_phase5_backups()
+        except BaseException:
+            archive.unlink(missing_ok=True)
+            sidecar.unlink(missing_ok=True)
+            raise
+        return {"archive": filename, "manifest": sidecar.name, "verification": verification,
+                "checksum_verified": True}
+
+    def retain_phase5_backups(self):
+        archives = sorted((p for p in self.state.glob("backup-*.dump")
+                           if re.fullmatch(r"backup-[a-f0-9]{24}\.dump", p.name)
+                           and p.is_file() and not p.is_symlink()
+                           and p.with_suffix(".json").is_file()
+                           and not p.with_suffix(".json").is_symlink()),
+                          key=lambda p: p.stat().st_mtime_ns, reverse=True)
+        for old in archives[3:]:
+            old.unlink()
+            old.with_suffix(".json").unlink()
 
     def retain_backups(self):
         archives = sorted((p for p in self.state.glob("backup-*.dump")

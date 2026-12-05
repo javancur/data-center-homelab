@@ -1,8 +1,8 @@
 {
   "uid": "incident",
-  "title": "Incident investigation",
+  "title": "Phase 5 — Incident detection and recovery",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "5s",
   "time": {
     "from": "now-15m",
@@ -11,8 +11,8 @@
   "panels": [
     {
       "id": 1,
-      "title": "up",
-      "description": "Scoped lab observation; see Phase 4 documentation for scope.",
+      "title": "Prometheus scrape target availability",
+      "description": "1 indicates a successful scrape; 0 indicates a failed scrape. Track failure and recovery separately from service probes.",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -40,8 +40,8 @@
     },
     {
       "id": 2,
-      "title": "ALERTS",
-      "description": "Scoped lab observation; see Phase 4 documentation for scope.",
+      "title": "Active firing alerts by name",
+      "description": "Active firing rule states; inspect Alertmanager for notification delivery. Synthetic alert rules carry evidence=synthetic.",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -55,9 +55,9 @@
       },
       "targets": [
         {
-          "expr": "ALERTS",
+          "expr": "ALERTS{alertstate=\"firing\"}",
           "refId": "A",
-          "legendFormat": "{{job}}"
+          "legendFormat": "{{alertname}} / {{severity}}"
         }
       ],
       "fieldConfig": {
@@ -69,8 +69,8 @@
     },
     {
       "id": 3,
-      "title": "http up",
-      "description": "Scoped lab observation; see Phase 4 documentation for scope.",
+      "title": "Synthetic HTTP availability probe",
+      "description": "Independent HTTP probe result, not application request counter.",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -92,6 +92,151 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "title": "Independent database reachability",
+      "description": "Scoped disposable lab metrics; values are observational and do not establish production SLOs.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "lab_database_up",
+          "refId": "A",
+          "legendFormat": "{{job}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "title": "HTTP probe latency",
+      "description": "Scoped disposable lab metrics; values are observational and do not establish production SLOs.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "lab_http_latency_seconds",
+          "refId": "A",
+          "legendFormat": "Probe"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 6,
+      "title": "Application error rate",
+      "description": "Scoped disposable lab metrics; values are observational and do not establish production SLOs.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "rate(lab_app_errors_total[1m])",
+          "refId": "A",
+          "legendFormat": "Application"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 7,
+      "title": "Database probe query duration",
+      "description": "Scoped disposable lab metrics; values are observational and do not establish production SLOs.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "lab_database_query_seconds",
+          "refId": "A",
+          "legendFormat": "Database"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 8,
+      "title": "Application request rate",
+      "description": "Scoped disposable lab metrics; values are observational and do not establish production SLOs.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "lab-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "rate(lab_app_requests_total[1m])",
+          "refId": "A",
+          "legendFormat": "Application"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
         },
         "overrides": []
       }
